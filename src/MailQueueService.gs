@@ -231,10 +231,13 @@ function buildMailBody(params) {
       if (kobanParts.length > 0) {
         lines.push((idx + 1) + '. ' + kobanParts.join(' '));
       }
-      // 2行目: 作業内容 + 状態語
-      var detailStr = String(item.detail).trim();
+      // 2行目: 作業内容 + (N時間) + 状態語
+      // duration が数値（または数値文字列）かつ > 0 のときのみ時間表記を挟む。
+      // 整数なら "N時間"、半端なら "N.N時間"（末尾の .0 は付かない）。
+      var detailStr  = String(item.detail).trim();
+      var hoursLabel = formatPrevHoursLabel_(item.duration);
       var prefix = kobanParts.length > 0 ? '   ' : (idx + 1) + '. ';
-      lines.push(prefix + detailStr + ' ' + statusLabel);
+      lines.push(prefix + detailStr + hoursLabel + ' ' + statusLabel);
       lines.push('');
     });
   } else {
@@ -251,6 +254,25 @@ function buildMailBody(params) {
   lines.push('-----------------------------------------------------------');
 
   return lines.join('\n');
+}
+
+/**
+ * 前日 prev item の duration を「(N時間)」形式の挿入文字列に整形する。
+ *
+ * - 数値または数値文字列で > 0 のときのみ "(N時間)" を返す（半端は "(N.N時間)"）。
+ * - 0 / 空 / 非数値は空文字を返す（既存挙動を保つ）。
+ * - 表示は 0.5 刻みを想定。"8" → "(8時間)"、"1.5" → "(1.5時間)"、"0.5" → "(0.5時間)"。
+ *
+ * @private
+ * @param {string|number} d - duration（数値 / 数値文字列 / 空など）
+ * @returns {string} 挿入用文字列（例: "(8時間)"）または空文字
+ */
+function formatPrevHoursLabel_(d) {
+  if (d === undefined || d === null || d === '') return '';
+  var n = Number(d);
+  if (!isFinite(n) || n <= 0) return '';
+  // JS の Number.toString は整数なら "N"、半端なら "N.N"（不要な .0 は付かない）。
+  return '(' + String(n) + '時間)';
 }
 
 /**

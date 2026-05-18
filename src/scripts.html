@@ -144,12 +144,39 @@
       .trim();
   }
 
+  /**
+   * duration 文字列を hours 数値に変換（作業日報 v1）。
+   * 旧データの「1日」「半日」「8時間」「8.0h」等を受け取り、数値（hours）を返す。
+   * 解釈できない場合は 0 を返す。
+   */
+  function parseDurationToHours(s) {
+    if (s == null || s === '') return 0;
+    if (typeof s === 'number') return s;
+    var str = String(s);
+    if (/半日/.test(str)) return 4;
+    var m = str.match(/(\d+(?:\.\d+)?)/);
+    if (!m) return 0;
+    var n = parseFloat(m[1]);
+    if (/日/.test(str)) return n * 8;
+    return n;
+  }
+
+  /** Staff.reportRequired を真偽値判定（boolean / "TRUE"/"FALSE" 両対応） */
+  function isReportRequired(staff) {
+    if (!staff) return false;
+    var v = staff.reportRequired;
+    if (v === true) return true;
+    if (typeof v === 'string') return v.trim().toUpperCase() === 'TRUE';
+    return false;
+  }
+
   // ════════════════════════════════════════════════════════════════
   // B. Store（アプリ状態）
   // ════════════════════════════════════════════════════════════════
 
   var Store = {
     kobanList:    [],
+    workTaskList: [],
     calendarMap:  {},
     holidayNotes: {},
     calendar:     [],
@@ -268,6 +295,7 @@
       }
 
       Store.kobanList       = master.kobanList   || [];
+      Store.workTaskList    = master.workTaskList || [];
       Store.calendarMap     = master.calendarMap || {};
       Store.calendar        = master.calendar    || [];
       Store.staff           = staff;
@@ -1235,7 +1263,14 @@
         var oldReportDate = r.reportDate ? toYMD(r.reportDate) : '';
         var oldDuration   = parseDurationDays(r.duration);
 
-        if (oldReportDate === newReportDate && oldDuration === newDays) return;
+        // 提出済み or ユーザー手入力の「N時間」形式は duration を保護する
+        // （reportRequired=TRUE スタッフが日報モーダルで「8時間」等を入力した値を
+        //   ガント編集の自動同期で上書きしないため）
+        var protectDuration = !!r.dailyReportSubmittedAt ||
+                              /時間$/.test(String(r.duration || ''));
+
+        if (oldReportDate === newReportDate &&
+            (protectDuration || oldDuration === newDays)) return;
 
         // 失敗時のロールバック用スナップショット
         var snapshot = {
@@ -1249,7 +1284,9 @@
         r.reportDate  = newReportDate;
         r.periodStart = newReportDate;
         r.periodEnd   = toYMD(schedule.endDate);
-        r.duration    = newDurationStr;
+        if (!protectDuration) {
+          r.duration  = newDurationStr;
+        }
         // 新しい reportDate に応じて section を再判定（フィルタ自体は reportDate 主体だが、
         // 並び替え／後方互換のため整合させる）
         if (newReportDate === Store.today) {
@@ -1274,6 +1311,26 @@
     if (changedAny && typeof ReportView !== 'undefined' && ReportView.render) {
       ReportView.render();
     }
+  }
+
+  /**
+   * 指定スタッフの前日（prevWorkingDate）レポート行を抽出する共通ヘルパ。
+   * M1: _buildCard / 日報ボタンハンドラ / MailModal の重複 filter を統一。
+   * reportDate ベースで判定（無い旧データは section にフォールバック）。
+   */
+  function _getPrevReps(staffId) {
+    var reports = (Store.reports && Store.reports[staffId]) || [];
+    var today = Store.today;
+    var prevDate = Store.prevWorkingDate || '';
+    return reports.filter(function (r) {
+      var rd = r.reportDate ? toYMD(r.reportDate) : '';
+      if (rd) {
+        if (prevDate && rd === prevDate) return true;
+        if (!prevDate && rd !== today) return true;
+        return false;
+      }
+      return r.section === 'prev' || r.section === 'yesterday';
+    });
   }
 
   var ReportView = {
@@ -1340,7 +1397,6 @@
       var initial  = s.name ? s.name.charAt(0) : '?';
       var reports  = Store.reports[s.id] || [];
       var today    = Store.today;
-      var prevDate = Store.prevWorkingDate || '';
 
       // Feature 1: reportDate ベースに変更（日付ロールオーバーで「消える」現象の解消）
       // section は legacy / 並び替え用として残すが、フィルタは reportDate を主体にする。
@@ -1350,16 +1406,8 @@
         if (rd) return rd === today;
         return r.section === 'today';
       });
-      var prevReps  = reports.filter(function (r) {
-        var rd = r.reportDate ? toYMD(r.reportDate) : '';
-        if (rd) {
-          if (prevDate && rd === prevDate) return true;
-          // prevDate が未設定の環境では今日以外を前日扱い（legacy 互換）
-          if (!prevDate && rd !== today) return true;
-          return false;
-        }
-        return r.section === 'prev' || r.section === 'yesterday';
-      });
+      // M1: prevReps の抽出は _getPrevReps ヘルパに集約
+      var prevReps  = _getPrevReps(s.id);
 
       var mq = (Store.mailLatest && Store.mailLatest[s.id]) || null;
       var mailStatus = 'idle';
@@ -1368,17 +1416,17 @@
       }
 
       var statusBadge = ReportView._statusBadge(mailStatus);
-      var footerHtml  = ReportView._footerHtml(s, mailStatus, reports);
+      var footerHtml  = ReportView._footerHtml(s, mailStatus, reports, prevReps);
 
       // Issue 2: 各行は「期間 | 工番 | 作業内容 | 詳細 | 操作」のテーブル構造
       var todayRows = todayReps.map(function (r) {
-        return ReportView._reportRow(r, true);
+        return ReportView._reportRow(r, true, s);
       }).join('');
       // Issue 6: 本日行に「📋 前日へコピー」ボタン付きの追加ボタン
       todayRows += '<div class="row-line row-add" data-staff-id="' + esc(s.id) + '" data-section="today"><span class="pill" style="font-size:12px;padding:3px 10px">+ 追加</span><span style="color:var(--txt-3)">クリックで作業内容を追加</span><span></span></div>';
 
       var prevRows = prevReps.map(function (r) {
-        return ReportView._reportRow(r, false);
+        return ReportView._reportRow(r, false, s);
       }).join('');
       // Issue 6: 前日行に削除ボタン
       prevRows += '<div class="row-line row-add" data-staff-id="' + esc(s.id) + '" data-section="prev"><span class="pill" style="font-size:12px;padding:3px 10px">+ 追加</span><span style="color:var(--txt-3)">クリックで報告を追加</span><span></span></div>';
@@ -1413,7 +1461,8 @@
 
     // Issue 2: 行構造を「期間 | 工番 | 作業内容 | 操作ボタン」に
     // Issue 6: isToday なら「📋 前日へコピー」、!isToday なら「継続/完了 + × 削除」
-    _reportRow: function (r, isToday) {
+    // 作業日報 v1: !isToday かつ staff.reportRequired=TRUE のとき業務プルダウン+時間入力を追加
+    _reportRow: function (r, isToday, staff) {
       var durLabel = r.duration ? '<span class="pill" style="font-size:10px;padding:1px 6px">' + esc(r.duration) + '</span> ' : '';
       // Backend からロード時は dateRange が無いため periodStart/periodEnd または reportDate からフォールバック
       // Issue D: 期間表示を維持（periodStart/periodEnd がある場合は範囲表示）
@@ -1467,6 +1516,48 @@
         var kobanText = esc(r.kobanCode) + (customer ? ' ' + esc(customer) : '') + (productName ? ' ' + esc(productName) : '');
         kobanLineHtml = '<span class="row-koban-info" title="' + kobanInfoTitle + '">' + kobanText + '</span>';
       }
+
+      // ── 作業日報 v1: 前日行 (!isToday) + reportRequired=TRUE で拡張UI ──
+      if (!isToday && isReportRequired(staff)) {
+        var submitted = !!r.dailyReportSubmittedAt;
+        var lockCls   = submitted ? ' daily-report-locked' : '';
+        var dept = staff.dept || '';
+        // 業務プルダウン（部署で絞り込み）
+        var taskOptions = '<option value="">— 業務 —</option>' +
+          (Store.workTaskList || [])
+            .filter(function (w) { return !dept || String(w['部署'] || '') === dept; })
+            .map(function (w) {
+              var no   = String(w['業務NO'] || '');
+              var name = String(w['業務名'] || '');
+              var sel  = (String(r.workTaskNo || '') === no) ? ' selected' : '';
+              return '<option value="' + escAttr(no) + '"' + sel + '>' + esc(no) + ' ' + esc(name) + '</option>';
+            }).join('');
+        // 時間入力（0.5 刻みスピナー）。既存 r.duration を数値化、無ければ空
+        var hoursVal = parseDurationToHours(r.duration);
+        var hoursStr = hoursVal ? hoursVal.toFixed(1) : '';
+        var taskHtml = submitted
+          ? (function () {
+              var task = (Store.workTaskList || []).find(function (w) {
+                return String(w['業務NO'] || '') === String(r.workTaskNo || '');
+              });
+              var disp = task ? (String(task['業務NO']) + ' ' + String(task['業務名'] || '')) : '';
+              return '<span class="text-[11px] px-2 py-1 rounded-md flex items-center gap-1" style="background:var(--bg-soft); border:1px solid var(--line); color:var(--txt-3)">' + esc(disp) + '</span>';
+            })()
+          : '<select class="pp-task" data-seq="' + escAttr(String(r.seq)) + '" data-staff-id="' + escAttr(r.staffId) + '">' + taskOptions + '</select>';
+        var hoursHtml = submitted
+          ? '<span class="mono text-[11.5px] text-right">' + esc(hoursStr || '0.0') + 'h</span>'
+          : '<input type="number" class="pp-hours" data-seq="' + escAttr(String(r.seq)) + '" data-staff-id="' + escAttr(r.staffId) + '" min="0" max="24" step="0.5" value="' + escAttr(hoursStr) + '" placeholder="0.0">';
+        var workTextHtml = '<span class="truncate">' + (r.kobanCode ? '<b class="mono" style="font-weight:600">' + esc(r.kobanCode) + '</b> ' : '') + wtName + '</span>';
+        return '<div class="row-line-prev' + lockCls + '">' +
+          pill +
+          workTextHtml +
+          taskHtml +
+          hoursHtml +
+          swatch +
+          '<span class="flex items-center gap-1">' + actionBtn + '</span>' +
+          '</div>';
+      }
+
       // 作業内容行（duration + 作業名）
       var workLineHtml = '<span class="row-work-info">' + durLabel + wtName + '</span>';
 
@@ -1488,7 +1579,7 @@
       return map[status] || map['idle'];
     },
 
-    _footerHtml: function (s, status, reports) {
+    _footerHtml: function (s, status, reports, prevReps) {
       var mq = (Store.mailLatest && Store.mailLatest[s.id]) || null;
       var lastUpdated = '';
       if (mq) {
@@ -1512,8 +1603,30 @@
         footerBtn  = '<button class="btn-accent text-xs" style="padding:6px 14px" data-action="draft" data-staff-id="' + s.id + '">メール下書き作成</button>';
       }
 
+      // ── 作業日報 v1: reportRequired=TRUE のとき 日報提出 ボタン or 提出済表示 ──
+      var drBtn = '';
+      if (isReportRequired(s)) {
+        var prev = prevReps || [];
+        var unsubmitted = prev.filter(function (r) { return !r.dailyReportSubmittedAt; });
+        var submitted   = prev.filter(function (r) { return !!r.dailyReportSubmittedAt; });
+        if (prev.length > 0 && unsubmitted.length === 0) {
+          // 全件提出済（最新の提出時刻を表示）
+          var latestIso = submitted.reduce(function (acc, r) {
+            var v = String(r.dailyReportSubmittedAt || '');
+            return v > acc ? v : acc;
+          }, '');
+          var hhmm = latestIso ? latestIso.slice(11, 16) : '';
+          drBtn = '<span class="text-[11px] flex items-center gap-1.5" style="color:var(--ok); padding:6px 12px">✓ 日報 ' + submitted.length + ' 件提出済' + (hhmm ? ' <span class="mono">' + esc(hhmm) + '</span>' : '') + '</span>';
+        } else {
+          var disabled = unsubmitted.length === 0;
+          drBtn = '<button class="btn-accent text-xs" data-action="daily-report" data-staff-id="' + escAttr(s.id) + '" style="padding:6px 12px"' + (disabled ? ' disabled style="padding:6px 12px;opacity:.5;cursor:not-allowed"' : '') + '>日報提出 <span class="mono" style="opacity:.85">(' + unsubmitted.length + ')</span></button>';
+        }
+      }
+
       return '<footer class="px-4 py-2.5 flex items-center justify-between" style="border-top:1px solid var(--line); background:var(--bg-soft)">' +
-        footerLeft + footerBtn + '</footer>';
+        footerLeft +
+        '<div class="flex gap-2 items-center">' + drBtn + footerBtn + '</div>' +
+        '</footer>';
     },
 
     _attachCardHandlers: function (s) {
@@ -1601,6 +1714,52 @@
           SaveQueue.flushNow(rec);
         });
       });
+
+      // ── 作業日報 v1: 前日行の業務プルダウン（workTaskNo を更新） ──
+      card.querySelectorAll('.pp-task').forEach(function (sel) {
+        sel.addEventListener('change', function () {
+          var staffId = sel.dataset.staffId;
+          var seq = sel.dataset.seq;
+          if (!Store.reports[staffId]) return;
+          var rec = Store.reports[staffId].find(function (r) { return String(r.seq) === String(seq); });
+          if (!rec) return;
+          rec.workTaskNo = sel.value;
+          SaveQueue.flushNow(rec);
+        });
+      });
+
+      // ── 作業日報 v1: 前日行の時間入力（duration を "N時間" 文字列で更新） ──
+      // High 2: 数値（8）を duration に直接代入していたが、duration は文字列前提のフィールドで
+      // _syncReportFromSchedule の parseDurationDays や _reportRow の durLabel が壊れていた。
+      // 「N時間」表記で保存すれば parseDurationToHours で数値復元できて parseDurationDays は
+      // 「^(\d+)日」を見るだけなので影響なし。pill 表示も「8時間」と意味のある文字列になる。
+      card.querySelectorAll('.pp-hours').forEach(function (inp) {
+        inp.addEventListener('change', function () {
+          var staffId = inp.dataset.staffId;
+          var seq = inp.dataset.seq;
+          if (!Store.reports[staffId]) return;
+          var rec = Store.reports[staffId].find(function (r) { return String(r.seq) === String(seq); });
+          if (!rec) return;
+          var n = parseFloat(inp.value);
+          if (isNaN(n) || n <= 0) {
+            rec.duration = '';
+          } else {
+            // 0.5 刻みの可能性があるので 0.5 単位で丸めて文字列化（"4時間" / "1.5時間"）
+            var rounded = Math.round(n * 2) / 2;
+            rec.duration = (Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)) + '時間';
+          }
+          SaveQueue.flushNow(rec);
+        });
+      });
+
+      // ── 作業日報 v1: 日報提出 ボタン ──
+      var drBtn = card.querySelector('[data-action="daily-report"]');
+      if (drBtn) {
+        drBtn.addEventListener('click', function () {
+          // M1: prevReps 抽出は共通ヘルパに集約
+          DailyReportModal.open(s, _getPrevReps(s.id));
+        });
+      }
     },
 
     // Issue 6: 行削除（section パラメータは UI 由来のヒントとしてのみ使用）
@@ -2179,7 +2338,12 @@
       this._updatePreview(staff);
     },
 
-    _buildItems: function (reps) {
+    _buildItems: function (reps, isPrev, staff) {
+      // High 1: reportRequired=FALSE のスタッフは duration を数値変換せず、従来通り
+      // 「1日」「半日」等の文字列をそのままバックエンドに渡す。
+      // reportRequired=TRUE かつ前日アイテムのときだけ数値（hours）に変換し、
+      // バックエンド buildMailBody が「(N時間)」表記に整形する。
+      var convertToHours = !!(isPrev && isReportRequired(staff));
       return reps.map(function (r) {
         var koban  = r.kobanCode || '';
         var master = koban ? Store.kobanByCode(koban) : null;
@@ -2192,6 +2356,11 @@
         var ymd2slash = function (s) { return String(s || '').replace(/-/g, '/'); };
         var ps = ymd2slash(r.periodStart || r.reportDate || Store.today);
         var pe = ymd2slash(r.periodEnd   || r.reportDate || Store.today);
+        var duration = r.duration || '';
+        if (convertToHours) {
+          var hours = parseDurationToHours(r.duration);
+          duration = hours || '';
+        }
         return {
           periodStart: ps,
           periodEnd:   pe,
@@ -2200,7 +2369,7 @@
           productName: productName,
           workType:    workType || '',
           detail:      r.detail || r.note || '',
-          duration:    r.duration || '',
+          duration:    duration,
           continued:   r.continued === true || r.continued === 'true' || r.continued === 'TRUE'
         };
       });
@@ -2227,23 +2396,16 @@
         if (rd) return rd === today;
         return r.section === 'today';
       });
-      var prevReps  = reports.filter(function (r) {
-        var rd = r.reportDate ? toYMD(r.reportDate) : '';
-        if (rd) {
-          if (prevDate && rd === prevDate) return true;
-          if (!prevDate && rd !== today) return true;
-          return false;
-        }
-        return r.section === 'prev' || r.section === 'yesterday';
-      });
+      // M1: prevReps 抽出は共通ヘルパに集約
+      var prevReps  = _getPrevReps(staff.id);
 
       var bodyVars = {
         staffName:      staff.name || '',
         reportDate:     rdSlash,
         todayDate:      today,
         prevDate:       prevDate,
-        todayItems:     self._buildItems(todayReps),
-        yesterdayItems: self._buildItems(prevReps),
+        todayItems:     self._buildItems(todayReps, false, staff),
+        yesterdayItems: self._buildItems(prevReps, true, staff),
         signatureName:  sigName,
         signatureEmail: sigEmail
       };
@@ -2324,15 +2486,8 @@
           if (rd) return rd === Store.today;
           return r.section === 'today';
         });
-        var prevReps  = reports.filter(function (r) {
-          var rd = r.reportDate ? toYMD(r.reportDate) : '';
-          if (rd) {
-            if (prevDateMS && rd === prevDateMS) return true;
-            if (!prevDateMS && rd !== Store.today) return true;
-            return false;
-          }
-          return r.section === 'prev' || r.section === 'yesterday';
-        });
+        // M1: prevReps 抽出は共通ヘルパに集約
+        var prevReps  = _getPrevReps(staff.id);
 
         // 挨拶は GAS 側 buildMailBody で「関係各位」固定のためフロントからは送らない（マイナス思考: 削除）
         // Issue 12: signatureName / signatureEmail フォールバック
@@ -2349,8 +2504,8 @@
           reportDate:     rdSlash,
           todayDate:      Store.today,
           prevDate:       prevDateMS,
-          todayItems:     this._buildItems(todayReps),
-          yesterdayItems: this._buildItems(prevReps),
+          todayItems:     this._buildItems(todayReps, false, staff),
+          yesterdayItems: this._buildItems(prevReps, true, staff),
           signatureName:  sigName,
           signatureEmail: sigEmail
         };
@@ -2875,6 +3030,235 @@
   };
 
   // ════════════════════════════════════════════════════════════════
+  // N2. DailyReportModal（作業日報 提出確認モーダル）
+  // ════════════════════════════════════════════════════════════════
+
+  var DailyReportModal = {
+    _staff: null,
+    _rows:  [],   // 編集可能な行オブジェクト（元の Store report への参照を保持）
+
+    // submitDailyReports の reason コード → ユーザー向け和訳メッセージ
+    // 動的 prefix（Invalid date:, Invalid workTaskNo:, Invalid hours:）は
+    // _reasonToMessage 内で startsWith により集約する。
+    _REASON_LABELS: {
+      'ALREADY_SUBMITTED':    '他のセッションから既に提出済みです。画面を更新してください。',
+      'LOCK_BUSY':            '他の処理が実行中です。少し時間をおいて再試行してください。',
+      'STAFF_NOT_FOUND':      'スタッフ情報が見つかりません。',
+      'STAFF_CODE_NOT_SET':   '作業員コードが未設定です。管理者に連絡してください。',
+      'NOT_REPORT_REQUIRED':  'このスタッフは作業日報の対象外です。',
+      'NO_ROWS':              '提出対象の行がありません。'
+    },
+
+    _reasonToMessage: function (reason) {
+      if (!reason) return '提出に失敗しました。';
+      if (this._REASON_LABELS[reason]) return this._REASON_LABELS[reason];
+      var s = String(reason);
+      if (s.indexOf('Invalid date:')       === 0 ||
+          s.indexOf('Invalid workTaskNo:') === 0 ||
+          s.indexOf('Invalid hours:')      === 0) {
+        return '入力値が不正です。再確認してください。';
+      }
+      return '提出失敗: ' + s;
+    },
+
+    open: function (staff, prevReports) {
+      if (!isReportRequired(staff)) {
+        toast('このスタッフは作業日報の対象外です', 'warn');
+        return;
+      }
+      var unsubmitted = (prevReports || []).filter(function (r) {
+        return !r.dailyReportSubmittedAt;
+      });
+      if (unsubmitted.length === 0) {
+        toast('提出対象の行がありません', 'warn');
+        return;
+      }
+      this._staff = staff;
+      this._rows  = unsubmitted;
+      this._populate();
+      var modal = document.getElementById('daily-report-modal');
+      if (!modal) return;
+      modal.classList.add('open');
+      trapFocus(modal);
+    },
+
+    close: function () {
+      var modal = document.getElementById('daily-report-modal');
+      if (modal) modal.classList.remove('open');
+      this._staff = null;
+      this._rows  = [];
+    },
+
+    _populate: function () {
+      var staff = this._staff;
+      if (!staff) return;
+
+      // サマリ
+      var summaryHtml =
+        '<span class="label-sm">作業員</span>' +
+        '<span class="font-semibold">' + esc(staff.name || '') +
+          '<span class="mono text-[11.5px] ml-2" style="color:var(--txt-3)">作業員コード ' + esc(String(staff.staffCode || '')) + '</span>' +
+        '</span>' +
+        '<span class="label-sm">部署</span>' +
+        '<span class="text-[12.5px]">' + esc(staff.dept || '') + '</span>' +
+        '<span class="label-sm">提出先</span>' +
+        '<span class="mono text-[11.5px]" style="color:var(--txt-2)">外部マスタブック ／ 作業日報 シート</span>';
+      var summaryEl = document.getElementById('dr-summary');
+      if (summaryEl) summaryEl.innerHTML = summaryHtml;
+
+      // 行数
+      var countEl = document.getElementById('dr-row-count');
+      if (countEl) countEl.textContent = '(' + this._rows.length + '件)';
+
+      // 行リスト
+      var rowsEl = document.getElementById('dr-rows');
+      if (rowsEl) rowsEl.innerHTML = this._rows.map(function (r, i) {
+        return DailyReportModal._buildRowHtml(r, i, staff);
+      }).join('');
+
+      // 提出ボタン状態
+      var subBtn = document.getElementById('dr-modal-submit');
+      if (subBtn) {
+        subBtn.disabled = false;
+        subBtn.textContent = '提出する';
+      }
+    },
+
+    _buildRowHtml: function (r, idx, staff) {
+      var dept = staff.dept || '';
+      var dateStr = r.reportDate ? toYMD(r.reportDate).replace(/-/g, '/') : '';
+      // High 3: 工番は datalist パターン（GanttEditModal と同じ検索可能コンボ）
+      // value に「工番コード  受注先  品名」を連結して全フィールド検索を可能にする。
+      // 各行ごとに datalist の id を unique にする。
+      var datalistId = 'dr-koban-datalist-' + idx;
+      var kobanOptions = '<option value="（一般作業）">（一般作業）</option>' +
+        (Store.kobanList || []).map(function (k) {
+          var disp = k['工番'] + (k['受注先'] ? '  ' + k['受注先'] : '') + (k['品名'] ? '  ' + k['品名'] : '');
+          return '<option value="' + escAttr(disp) + '"></option>';
+        }).join('');
+      // 既存 kobanCode から表示テキストを復元
+      var kobanInputVal = '';
+      if (r.kobanCode) {
+        var km = Store.kobanByCode(r.kobanCode);
+        if (km) {
+          kobanInputVal = r.kobanCode + (km['受注先'] ? '  ' + km['受注先'] : '') + (km['品名'] ? '  ' + km['品名'] : '');
+        } else {
+          kobanInputVal = r.kobanCode;
+        }
+      }
+      // 業務 pulldown（部署で絞り込み）
+      var taskOptions = '<option value="">— 業務 —</option>' +
+        (Store.workTaskList || [])
+          .filter(function (w) { return !dept || String(w['部署'] || '') === dept; })
+          .map(function (w) {
+            var no   = String(w['業務NO'] || '');
+            var name = String(w['業務名'] || '');
+            var sel  = (String(r.workTaskNo || '') === no) ? ' selected' : '';
+            return '<option value="' + escAttr(no) + '"' + sel + '>' + esc(no) + ' ' + esc(name) + '</option>';
+          }).join('');
+      var hoursVal = parseDurationToHours(r.duration);
+      var hoursStr = hoursVal ? hoursVal.toFixed(1) : '';
+      var note = r.detail || r.note || '';
+
+      return '<div class="dr-row" data-idx="' + idx + '">' +
+        '<div class="text-[10.5px] mb-2 font-semibold" style="color:var(--accent)">' + (idx + 1) + ' 行目 <span style="color:var(--txt-3); font-weight:400">· ' + esc(dateStr) + '</span></div>' +
+        '<div class="dr-row-grid">' +
+          '<span class="dr-label">工番</span>' +
+          '<span>' +
+            '<datalist id="' + datalistId + '">' + kobanOptions + '</datalist>' +
+            '<input type="text" class="dr-cell dr-koban koban-search-input" list="' + datalistId + '" autocomplete="off" placeholder="工番を検索（番号・受注先・品名）..." value="' + escAttr(kobanInputVal) + '">' +
+          '</span>' +
+          '<span class="dr-label">業務</span>' +
+          '<select class="dr-cell dr-task">' + taskOptions + '</select>' +
+          '<span class="dr-label">時間</span>' +
+          '<span class="flex items-center gap-2"><input type="number" class="dr-cell dr-hours" min="0" max="24" step="0.5" value="' + escAttr(hoursStr) + '" placeholder="0.0"><span class="text-[11px]" style="color:var(--txt-3)">時間 · 0.5刻み</span></span>' +
+          '<span class="dr-label">備考</span>' +
+          '<input type="text" class="dr-cell dr-note" value="' + escAttr(note) + '" placeholder="任意">' +
+        '</div>' +
+        '</div>';
+    },
+
+    submit: function () {
+      // Critical 1: self を関数冒頭で宣言。.then クロージャから self._rows / self.close が参照されるため
+      // forEach 内ローカル宣言だけだと ReferenceError になる。
+      var self = this;
+      var staff = this._staff;
+      if (!staff) return;
+      var modal = document.getElementById('daily-report-modal');
+      if (!modal) return;
+
+      // M5: 二重送信防止（既に disabled の場合は何もしない）
+      var subBtn = document.getElementById('dr-modal-submit');
+      if (subBtn && subBtn.disabled) return;
+
+      // 各行 DOM から最新値を読む
+      var rows = [];
+      var invalid = false;
+      var nodeList = modal.querySelectorAll('.dr-row');
+      Array.prototype.forEach.call(nodeList, function (node) {
+        var idx = parseInt(node.dataset.idx, 10);
+        var src = self._rows[idx];
+        if (!src) return;
+        // High 3: datalist 入力なので先頭トークンから工番コードを抽出
+        var kobanRaw   = (node.querySelector('.dr-koban') || {}).value || '';
+        var kobanCode  = GanttEditModal._extractKobanCode(kobanRaw);
+        var workTaskNo = (node.querySelector('.dr-task')  || {}).value || '';
+        var hoursRaw   = (node.querySelector('.dr-hours') || {}).value || '';
+        var note       = (node.querySelector('.dr-note')  || {}).value || '';
+        var hours = parseFloat(hoursRaw);
+        if (isNaN(hours)) hours = 0;
+        if (!workTaskNo || hours <= 0) {
+          invalid = true;
+        }
+        rows.push({
+          date:              src.reportDate ? toYMD(src.reportDate) : Store.today,
+          kobanCode:         kobanCode,
+          workTaskNo:        workTaskNo,
+          hours:             hours,
+          note:              note,
+          internalReportSeq: String(src.seq || '')
+        });
+      });
+
+      if (invalid) {
+        toast('業務 と 時間（>0）は必須です', 'warn');
+        return;
+      }
+
+      if (subBtn) { subBtn.disabled = true; subBtn.textContent = '提出中…'; }
+
+      gasPromise('submitDailyReports', staff.id, rows)
+        .then(function (res) {
+          if (subBtn) { subBtn.disabled = false; subBtn.textContent = '提出する'; }
+          if (res && res.success) {
+            // Store の該当行に dailyReportSubmittedAt を反映
+            var nowIso = new Date().toISOString();
+            var reportRows = Store.reports[staff.id] || [];
+            self._rows.forEach(function (src) {
+              var rec = reportRows.find(function (x) { return String(x.seq) === String(src.seq); });
+              if (rec) rec.dailyReportSubmittedAt = nowIso;
+            });
+            toast('日報 ' + rows.length + ' 件を提出しました', 'ok');
+            self.close();
+            ReportView.render();
+          } else {
+            var reason = (res && res.reason) || '';
+            toast(self._reasonToMessage(reason), 'err');
+            // 別セッション提出済みなら Store を再同期してユーザー手動 reload を省く
+            if (reason === 'ALREADY_SUBMITTED') {
+              self.close();
+              loadAll();
+            }
+          }
+        })
+        .catch(function (err) {
+          if (subBtn) { subBtn.disabled = false; subBtn.textContent = '提出する'; }
+          toast('提出失敗: ' + String((err && err.message) || err), 'err');
+        });
+    }
+  };
+
+  // ════════════════════════════════════════════════════════════════
   // O. AiModeModal（全員対象 AI モードモーダル）
   // ════════════════════════════════════════════════════════════════
 
@@ -3189,6 +3573,20 @@
       });
     }
 
+    // 作業日報 提出確認モーダル
+    var drClose  = document.getElementById('dr-modal-close');
+    var drCancel = document.getElementById('dr-modal-cancel');
+    var drSubmit = document.getElementById('dr-modal-submit');
+    if (drClose)  drClose.addEventListener('click',  function () { DailyReportModal.close(); });
+    if (drCancel) drCancel.addEventListener('click', function () { DailyReportModal.close(); });
+    if (drSubmit) drSubmit.addEventListener('click', function () { DailyReportModal.submit(); });
+    var drModal = document.getElementById('daily-report-modal');
+    if (drModal) {
+      drModal.addEventListener('click', function (e) {
+        if (e.target === this) DailyReportModal.close();
+      });
+    }
+
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') {
         // 開いているモーダルのみ閉じる
@@ -3196,6 +3594,7 @@
         else if (document.getElementById('gantt-edit-modal').classList.contains('open')) GanttEditModal.close();
         else if (document.getElementById('ai-assist-modal').classList.contains('open')) AiAssistModal.close();
         else if (document.getElementById('ai-mode-modal').classList.contains('open')) AiModeModal.close();
+        else if (document.getElementById('daily-report-modal').classList.contains('open')) DailyReportModal.close();
       }
     });
   }

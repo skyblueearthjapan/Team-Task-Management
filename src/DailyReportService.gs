@@ -1,0 +1,168 @@
+/**
+ * DailyReportService.gs
+ *
+ * スタッフカードの「前日までの報告」を実績として外部マスタブックの
+ * 「作業日報」シートへ提出する。併せて内部 DailyReports の該当行に
+ * dailyReportSubmittedAt（提出時刻 ISO）を記録する。
+ *
+ * 設計方針:
+ *   - 外部「作業日報」シートは 11 列固定（実データに合わせる）。
+ *   - 部分成功は扱わない: 途中で append が失敗した場合は例外を伝播させて停止する。
+ *   - 提出対象は Staff.reportRequired = TRUE のスタッフのみ（部署: 機械設計 / 電気設計）。
+ *   - LockService で他リクエスト（メールキュー処理等）と排他制御する。
+ *   - 二重提出ガード: 内部 DailyReports.dailyReportSubmittedAt が既に入っている seq は拒否する。
+ */
+
+// ════════════════════════════════════════════════════════════════
+// A. 公開関数
+// ════════════════════════════════════════════════════════════════
+
+/**
+ * 「前日までの報告」を外部「作業日報」シートに提出する。
+ *
+ * 各 row は内部 DailyReport 1 件（または UI 上の 1 行）を表す:
+ *   { date, kobanCode, workTaskNo, hours, note, internalReportSeq }
+ *
+ * 処理:
+ *   1. Staff マスタ照合（staffCode / dept / reportRequired）。
+ *   2. LockService 取得後、DailyReports を 1 回 listAll して二重提出チェック。
+ *   3. 外部「作業日報」シートに 11 列を append。
+ *   4. 内部 DailyReports の該当 seq 行に dailyReportSubmittedAt を記録。
+ *   5. 失敗時は途中で停止（部分成功サポートなし）。
+ *
+ * @param {string} staffId - 内部 Staff.id（例 'staff04'）
+ * @param {Array<Object>} rows - 提出行の配列
+ *   row.date              {string} 'YYYY-MM-DD'
+ *   row.kobanCode         {string} 工番（空可）
+ *   row.workTaskNo        {string|number} 業務NO（例 '6423'）
+ *   row.hours             {number} 0.5 刻みの工数
+ *   row.note              {string} 自由文（空可）
+ *   row.internalReportSeq {string} 内部 DailyReport.seq（提出済みフラグ更新用）
+ * @returns {{ success: true, ids: string[] } | { success: false, reason: string, submittedSeqs?: string[] }}
+ */
+function submitDailyReports(staffId, rows) {
+  if (!rows || rows.length === 0) {
+    return { success: false, reason: 'NO_ROWS' };
+  }
+
+  // ── Staff マスタ照合 ─────────────────────────────────────────
+  var staff = getById(SHEET_NAMES.STAFF, staffId);
+  if (!staff) {
+    return { success: false, reason: 'STAFF_NOT_FOUND' };
+  }
+  var reportRequired = (staff.reportRequired === true ||
+    String(staff.reportRequired).trim().toLowerCase() === 'true');
+  if (!reportRequired) {
+    return { success: false, reason: 'NOT_REPORT_REQUIRED' };
+  }
+  if (!staff.staffCode && staff.staffCode !== 0) {
+    return { success: false, reason: 'STAFF_CODE_NOT_SET' };
+  }
+
+  var lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(15000);
+  } catch (e) {
+    return { success: false, reason: 'LOCK_BUSY' };
+  }
+
+  try {
+    // ── 内部 DailyReports を 1 回だけ取得（二重提出ガード + 提出済みフラグ更新で再利用）
+    var allReports = listAll(SHEET_NAMES.DAILY_REPORTS);
+
+    // ── 二重提出ガード: 既に dailyReportSubmittedAt が入っている seq は拒否
+    var submittedSeqs = [];
+    for (var g = 0; g < rows.length; g++) {
+      var gRow = rows[g];
+      if (!gRow.internalReportSeq) continue;
+      var found = allReports.find(function(r) {
+        return String(r.staffId) === String(staffId) &&
+               String(r.seq)     === String(gRow.internalReportSeq);
+      });
+      if (found && found.dailyReportSubmittedAt) {
+        submittedSeqs.push(String(gRow.internalReportSeq));
+      }
+    }
+    if (submittedSeqs.length > 0) {
+      return { success: false, reason: 'ALREADY_SUBMITTED', submittedSeqs: submittedSeqs };
+    }
+
+    // ── 入力バリデーション（全行を先にチェックして部分成功を防ぐ）
+    for (var v = 0; v < rows.length; v++) {
+      var vRow = rows[v];
+      if (!vRow.date || !/^\d{4}-\d{2}-\d{2}$/.test(String(vRow.date))) {
+        return { success: false, reason: 'Invalid date: ' + vRow.date };
+      }
+      var vTaskNo = Number(vRow.workTaskNo);
+      if (!vTaskNo || isNaN(vTaskNo)) {
+        return { success: false, reason: 'Invalid workTaskNo: ' + vRow.workTaskNo };
+      }
+      var vHours = Number(vRow.hours);
+      if (!(vHours > 0)) {
+        return { success: false, reason: 'Invalid hours: ' + vRow.hours };
+      }
+    }
+
+    // ── 外部「作業日報」シート取得 ────────────────────────────
+    var ss = openMasterSpreadsheet_();
+    var sheet = ss.getSheetByName(DAILY_REPORT_SHEET_NAME);
+    if (!sheet) {
+      throw new Error('DailyReportService.submitDailyReports: Sheet not found: ' + DAILY_REPORT_SHEET_NAME);
+    }
+
+    var ids = [];
+    // 作業員コードは「4桁数値文字列」運用なのでゼロ落ちを避けるため文字列のまま渡す
+    // （Number 化すると '0123' → 123 となり仕様逸脱）。
+    var staffCodeStr = String(staff.staffCode).trim();
+    if (!staffCodeStr) {
+      return { success: false, reason: 'STAFF_CODE_NOT_SET' };
+    }
+    var dept = staff.dept || '';
+    var submittedAt = nowIso_();
+
+    // ── 各行 append ─────────────────────────────────────────
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      var jissekiId = Utilities.getUuid().replace(/-/g, '').substring(0, 8);
+      var dateObj   = new Date(row.date + 'T00:00:00');
+      var taskNo    = Number(row.workTaskNo);
+      var hours     = Number(row.hours);
+
+      // 11 列: 実績ID | フォームID | 日付 | 作業員 | 工番 | 部署 | 業務 | 時間 | 送信履歴 | 備考 | 更新日時
+      sheet.appendRow([
+        jissekiId,
+        '',                          // フォームID: 空
+        dateObj,                     // Date オブジェクト（シート側で日付フォーマット）
+        staffCodeStr,                // 作業員（文字列のまま append。Sheets が表示型に変換）
+        row.kobanCode || '',         // 工番
+        dept,                        // 部署
+        taskNo,                      // 業務
+        hours,                       // 時間
+        '',                          // 送信履歴: 空（後で人手で「送信済」記入可）
+        row.note || '',              // 備考
+        submittedAt                  // 更新日時
+      ]);
+
+      ids.push(jissekiId);
+    }
+
+    // ── 内部 DailyReports に提出済みフラグを反映（先頭で取得済みの allReports を再利用）
+    rows.forEach(function(row) {
+      if (!row.internalReportSeq) return;
+      var existing = allReports.find(function(r) {
+        return String(r.staffId) === String(staffId) &&
+               String(r.seq)     === String(row.internalReportSeq);
+      });
+      if (existing) {
+        updateRow_(SHEET_NAMES.DAILY_REPORTS, existing.id, {
+          dailyReportSubmittedAt: submittedAt
+        });
+      }
+    });
+
+    return { success: true, ids: ids };
+
+  } finally {
+    lock.releaseLock();
+  }
+}

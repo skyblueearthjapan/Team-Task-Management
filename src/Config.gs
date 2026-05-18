@@ -45,7 +45,8 @@ const SHEET_SCHEMA = {
     'continued',         // 翌日継続フラグ（"true" / "false" 文字列）
     'linkedScheduleId',
     'createdAt',
-    'updatedAt'
+    'updatedAt',
+    'dailyReportSubmittedAt' // 外部「作業日報」シートへ提出した時刻 ISO（未提出は空）
   ],
   [SHEET_NAMES.MAIL_QUEUE]: [
     'id',
@@ -106,7 +107,10 @@ const SHEET_SCHEMA = {
     'displayOrder',
     'active',            // TRUE/FALSE
     'signatureName',     // メール署名用フルネーム（空なら name にフォールバック）
-    'signatureEmail'     // メール署名用メール（空なら email にフォールバック）
+    'signatureEmail',    // メール署名用メール（空なら email にフォールバック）
+    'staffCode',         // 外部「作業日報」シート用の 4 桁作業員コード（数値文字列）
+    'dept',              // 部署日本語名（'機械設計' / '電気設計' / '在庫管理' 等）
+    'reportRequired'     // TRUE / FALSE: 作業日報提出対象か（機械設計・電気設計のみ TRUE）
   ],
   [SHEET_NAMES.WORK_TYPES]: [
     'id',
@@ -170,13 +174,19 @@ const DEFAULT_WORK_TYPES = [
 // 技術部スタッフ約6名分の入力枠。
 // 各行をシート上で編集（name / email を記入）して使用する。
 const STAFF_TEMPLATE_ROWS = [
-  ['staff01', '', '', 'staff', 1, true, '', ''],
-  ['staff02', '', '', 'staff', 2, true, '', ''],
-  ['staff03', '', '', 'staff', 3, true, '', ''],
-  ['staff04', '', '', 'staff', 4, true, '', ''],
-  ['staff05', '', '', 'staff', 5, true, '', ''],
-  ['staff06', '', '', 'admin', 6, true, '', '']
+  ['staff01', '', '', 'staff', 1, true, '', '', '', '', ''],
+  ['staff02', '', '', 'staff', 2, true, '', '', '', '', ''],
+  ['staff03', '', '', 'staff', 3, true, '', '', '', '', ''],
+  ['staff04', '', '', 'staff', 4, true, '', '', '', '', ''],
+  ['staff05', '', '', 'staff', 5, true, '', '', '', '', ''],
+  ['staff06', '', '', 'admin', 6, true, '', '', '', '', '']
 ];
+
+// ─── 外部マスタブックのシート名 ────────────────────────────
+// 工番マスタは Settings.KOBAN_MASTER_SHEET_NAME で運用変更可能だが、
+// 業務NO.マスタ・作業日報シートは固定運用（MasterService / DailyReportService が参照）。
+const WORK_TASK_MASTER_SHEET_NAME = '業務NO.マスタ';
+const DAILY_REPORT_SHEET_NAME     = '作業日報';
 
 // ─── ヘッダ装飾用の色 ────────────────────────────────────
 const HEADER_STYLE = {

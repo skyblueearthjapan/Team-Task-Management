@@ -77,6 +77,31 @@
   </div>
 </div>
 
+<!-- ═══════════════ 日報提出 確認モーダル ═══════════════ -->
+<div id="daily-report-modal" class="modal-overlay" role="dialog" aria-modal="true">
+  <div class="max-w-2xl w-full mx-4 modal-panel shadow-deep">
+    <div class="modal-header">
+      <span>作業日報 提出確認</span>
+      <button id="dr-modal-close" class="modal-close-btn">×</button>
+    </div>
+    <div class="p-5 space-y-4 text-sm">
+      <!-- staff summary -->
+      <div id="dr-summary" class="grid grid-cols-[120px_1fr] gap-y-2.5 gap-x-4 items-center"></div>
+      <div>
+        <div class="label-sm mb-1.5">提出する行 <span id="dr-row-count" class="mono"></span></div>
+        <div id="dr-rows" class="space-y-3"></div>
+      </div>
+      <div class="text-[11px] px-3 py-2 rounded-md" style="background:var(--warn-soft); border:1px solid rgba(184,134,42,.35); color:var(--warn)">
+        ⚠ 提出後はスプレッドシート側で直接修正してください
+      </div>
+    </div>
+    <div class="px-5 py-3 flex items-center justify-end gap-2" style="border-top:1px solid var(--line); background:var(--bg-soft)">
+      <button id="dr-modal-cancel" class="btn-secondary">キャンセル</button>
+      <button id="dr-modal-submit" class="btn-primary">提出する</button>
+    </div>
+  </div>
+</div>
+
 <!-- ═══════════════ AI 補助モーダル（カード単位） ═══════════════ -->
 <div id="ai-assist-modal" class="modal-overlay" role="dialog" aria-modal="true">
   <div style="width:100%;max-width:560px" class="mx-4 modal-panel shadow-deep">

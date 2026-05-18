@@ -1097,6 +1097,326 @@
           </div>
         </div>
 
+        <!-- ═══════════════ Section: 作業日報 v1 ═══════════════ -->
+        <div class="mt-16 mb-4">
+          <div class="section-eyebrow mb-1">作業日報 v1 設計</div>
+          <h2 class="section-title">業務報告カード（作業日報対応）</h2>
+          <p class="section-sub mt-1">既存「業務報告」カードの<b>前日までの報告</b>欄を作業日報化する。<span class="mono">reportRequired=TRUE</span> のスタッフにのみ業務／時間フィールドと「日報提出」ボタンを表示する。</p>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+
+          <!-- A. reportRequired=TRUE のスタッフカード -->
+          <article class="panel rounded-xl overflow-hidden shadow-soft">
+            <header class="px-4 py-3 flex items-center justify-between" style="border-bottom:1px solid var(--line)">
+              <div class="flex items-center gap-2.5">
+                <div class="w-8 h-8 rounded-full grid place-items-center text-[11px] font-semibold text-white av-1">山</div>
+                <div class="leading-tight">
+                  <div class="text-[13.5px] font-semibold">山田 太郎</div>
+                  <div class="text-[10.5px] mono" style="color:var(--txt-3)">機械設計 · 1028</div>
+                </div>
+              </div>
+              <span class="badge badge-pending">送信待ち</span>
+            </header>
+            <div class="px-4 py-3.5">
+              <div class="rule">本日の作業内容</div>
+              <div class="space-y-1.5">
+                <div class="row-line">
+                  <span class="pill pill-accent">5/8</span>
+                  <span class="truncate"><b class="mono" style="font-weight:600">LW25131</b> ABC社 製品A · 図面作成 / 外形図修正</span>
+                  <span class="swatch bar-clay"></span>
+                </div>
+                <div class="row-line">
+                  <span class="pill pill-accent">5/8</span>
+                  <span class="truncate"><b class="mono" style="font-weight:600">LW25130</b> ABC社 製品A · 検図</span>
+                  <span class="swatch bar-plum"></span>
+                </div>
+                <div class="row-line row-add">
+                  <span class="pill">+ 追加</span>
+                  <span>クリックで作業内容を追加</span><span></span>
+                </div>
+              </div>
+
+              <div class="rule mt-4">前日までの報告 <span class="text-[10px] tracking-normal" style="color:var(--accent); text-transform:none">· 作業日報</span></div>
+              <div class="space-y-1.5">
+                <div style="display:grid; grid-template-columns: 56px minmax(0,1fr) 132px 50px 14px; gap:8px; align-items:center; font-size:12.5px; padding:4px 0;">
+                  <span class="pill">5/7</span>
+                  <span class="truncate"><b class="mono" style="font-weight:600">LW25131</b> 内部レビュー対応</span>
+                  <span class="text-[11px] px-2 py-1 rounded-md flex items-center gap-1" style="background:var(--bg-soft); border:1px solid var(--line); color:var(--txt-2)">
+                    <span class="mono">6423</span><span class="truncate"> 作図</span>
+                    <span class="ml-auto" style="color:var(--txt-3)">▾</span>
+                  </span>
+                  <span class="mono text-[11.5px] text-right">8.0h</span>
+                  <span class="swatch bar-clay" style="opacity:.5"></span>
+                </div>
+                <div style="display:grid; grid-template-columns: 56px minmax(0,1fr) 132px 50px 14px; gap:8px; align-items:center; font-size:12.5px; padding:4px 0;">
+                  <span class="pill">5/7</span>
+                  <span class="truncate"><b class="mono" style="font-weight:600">LW25130</b> 進捗MTG</span>
+                  <span class="text-[11px] px-2 py-1 rounded-md flex items-center gap-1" style="background:var(--bg-soft); border:1px solid var(--line); color:var(--txt-2)">
+                    <span class="mono">6421</span><span class="truncate"> 客先対応</span>
+                    <span class="ml-auto" style="color:var(--txt-3)">▾</span>
+                  </span>
+                  <span class="mono text-[11.5px] text-right">1.5h</span>
+                  <span class="swatch bar-plum" style="opacity:.5"></span>
+                </div>
+                <div class="row-line row-add">
+                  <span class="pill">+ 追加</span>
+                  <span>クリックで報告を追加</span><span></span>
+                </div>
+              </div>
+            </div>
+            <footer class="px-4 py-2.5 flex items-center justify-between" style="border-top:1px solid var(--line); background:var(--bg-soft)">
+              <span class="text-[11px]" style="color:var(--txt-3)">最終更新 <span class="mono">12:34</span></span>
+              <div class="flex gap-2">
+                <button class="btn-secondary text-xs" style="padding:6px 12px">メール下書き作成</button>
+                <button class="btn-accent text-xs" style="padding:6px 12px">日報提出 <span class="mono" style="opacity:.85">(2)</span></button>
+              </div>
+            </footer>
+          </article>
+
+          <!-- B. reportRequired=FALSE のスタッフカード（在庫管理） -->
+          <article class="panel rounded-xl overflow-hidden shadow-soft">
+            <header class="px-4 py-3 flex items-center justify-between" style="border-bottom:1px solid var(--line)">
+              <div class="flex items-center gap-2.5">
+                <div class="w-8 h-8 rounded-full grid place-items-center text-[11px] font-semibold text-white av-2">箱</div>
+                <div class="leading-tight">
+                  <div class="text-[13.5px] font-semibold">箱崎 淳</div>
+                  <div class="text-[10.5px] mono" style="color:var(--txt-3)">在庫管理 · 1064</div>
+                </div>
+              </div>
+              <span class="badge badge-pending">送信待ち</span>
+            </header>
+            <div class="px-4 py-3.5">
+              <div class="rule">本日の作業内容</div>
+              <div class="space-y-1.5">
+                <div class="row-line">
+                  <span class="pill pill-accent">5/8</span>
+                  <span class="truncate">在庫整理 / 入出庫処理</span>
+                  <span class="swatch bar-stone"></span>
+                </div>
+                <div class="row-line row-add">
+                  <span class="pill">+ 追加</span>
+                  <span>クリックで作業内容を追加</span><span></span>
+                </div>
+              </div>
+              <div class="rule mt-4">前日までの報告</div>
+              <div class="space-y-1.5">
+                <div class="row-line">
+                  <span class="pill">5/7</span>
+                  <span class="truncate">棚卸 / 完了</span>
+                  <span class="swatch bar-stone" style="opacity:.5"></span>
+                </div>
+                <div class="row-line row-add">
+                  <span class="pill">+ 追加</span>
+                  <span>クリックで報告を追加</span><span></span>
+                </div>
+              </div>
+              <div class="mt-3 text-[10.5px] px-2.5 py-1.5 rounded-md inline-flex items-center gap-1.5" style="background:var(--bg-soft); border:1px dashed var(--line-2); color:var(--txt-3)">
+                <span class="mono">reportRequired=FALSE</span> · 作業日報提出は対象外
+              </div>
+            </div>
+            <footer class="px-4 py-2.5 flex items-center justify-between" style="border-top:1px solid var(--line); background:var(--bg-soft)">
+              <span class="text-[11px]" style="color:var(--txt-3)">最終更新 <span class="mono">12:34</span></span>
+              <button class="btn-secondary text-xs" style="padding:6px 12px">メール下書き作成</button>
+            </footer>
+          </article>
+
+        </div>
+
+        <!-- C. 前日カード行の編集状態 -->
+        <div class="mt-12 mb-4">
+          <div class="section-eyebrow mb-1">作業日報 v1 設計</div>
+          <h2 class="section-title">前日行 編集状態</h2>
+          <p class="section-sub mt-1">行をクリックで展開して編集。工番・業務はマスタからプルダウン、時間は 0.5h 刻みスピナー、備考は自由文。</p>
+        </div>
+
+        <div class="panel rounded-xl shadow-soft p-5" style="max-width: 680px">
+          <div class="grid grid-cols-[72px_1fr] gap-y-3 gap-x-4 items-center text-[12.5px]">
+            <span style="color:var(--txt-3)" class="text-[11.5px]">日付</span>
+            <span class="px-3 py-2 rounded-md mono flex items-center" style="background:var(--bg-soft); border:1px solid var(--line); color:var(--txt-1)">2026/05/07<span class="ml-auto" style="color:var(--txt-3)">▾</span></span>
+
+            <span style="color:var(--txt-3)" class="text-[11.5px]">工番</span>
+            <span class="px-3 py-2 rounded-md flex items-center gap-2" style="background:var(--bg-soft); border:1px solid var(--line)">
+              <span class="mono">LW25131</span><span style="color:var(--txt-3)">— ABC社 製品A</span>
+              <span class="ml-auto" style="color:var(--txt-3)">▾</span>
+            </span>
+
+            <span style="color:var(--txt-3)" class="text-[11.5px]">業務</span>
+            <span class="px-3 py-2 rounded-md flex items-center gap-2" style="background:var(--bg-soft); border:1px solid var(--line)">
+              <span class="mono">6423</span><span>— 作図</span>
+              <span class="ml-auto" style="color:var(--txt-3)">▾</span>
+            </span>
+
+            <span style="color:var(--txt-3)" class="text-[11.5px]">時間</span>
+            <span class="flex items-center gap-3">
+              <span class="grid grid-cols-[28px_60px_28px] items-center text-center" style="border:1px solid var(--line); border-radius:6px; overflow:hidden; background:var(--bg-soft)">
+                <span style="border-right:1px solid var(--line); padding:6px 0; color:var(--txt-2)">▼</span>
+                <span class="mono py-1.5">8.0</span>
+                <span style="border-left:1px solid var(--line); padding:6px 0; color:var(--txt-2)">▲</span>
+              </span>
+              <span style="color:var(--txt-3)" class="text-[11.5px]">時間 · 0.5刻み</span>
+            </span>
+
+            <span style="color:var(--txt-3)" class="text-[11.5px]">備考</span>
+            <span class="px-3 py-2 rounded-md" style="background:var(--bg-soft); border:1px solid var(--line); color:var(--txt-2)">内部レビュー対応</span>
+          </div>
+          <div class="mt-5 flex justify-end gap-2">
+            <button class="btn-secondary text-xs" style="padding:6px 14px">キャンセル</button>
+            <button class="btn-accent text-xs" style="padding:6px 14px">この行を確定</button>
+          </div>
+        </div>
+
+        <!-- D. 日報提出 確認モーダル -->
+        <div class="mt-12 mb-4">
+          <div class="section-eyebrow mb-1">作業日報 v1 設計</div>
+          <h2 class="section-title">日報提出 確認モーダル</h2>
+          <p class="section-sub mt-1">「日報提出」ボタン押下時に開く。モーダル内で再編集可能。提出後はスプレッドシートに append され、該当行はカード上でロックされる（修正不可・追記のみ可）。</p>
+        </div>
+
+        <div class="window rounded-xl shadow-deep" style="max-width:720px; border-radius:14px">
+          <div class="titlebar">
+            <div class="flex items-center gap-2">
+              <span class="traffic r"></span>
+              <span class="traffic y"></span>
+              <span class="traffic g"></span>
+            </div>
+            <div class="ttl serif">作業日報 提出確認</div>
+            <div style="color:var(--txt-3); font-size:13px">×</div>
+          </div>
+
+          <div class="p-6 space-y-5 text-sm">
+
+            <div class="grid grid-cols-[120px_1fr] gap-y-3 gap-x-4 items-center">
+              <span style="color:var(--txt-3)" class="text-[11.5px]">作業員</span>
+              <div class="flex items-center gap-2">
+                <div class="w-7 h-7 rounded-full grid place-items-center text-[10.5px] font-semibold text-white av-1">山</div>
+                <span class="font-semibold">山田 太郎</span>
+                <span class="mono text-[11.5px]" style="color:var(--txt-3)">作業員コード 1028</span>
+              </div>
+
+              <span style="color:var(--txt-3)" class="text-[11.5px]">部署</span>
+              <span class="text-[12.5px]">機械設計</span>
+
+              <span style="color:var(--txt-3)" class="text-[11.5px]">提出先</span>
+              <span class="mono text-[11.5px]" style="color:var(--txt-2)">外部マスタブック ／ 作業日報 シート</span>
+            </div>
+
+            <div>
+              <div class="text-[11.5px] mb-2" style="color:var(--txt-3)">提出する行 <span class="mono">(2件)</span></div>
+              <div class="space-y-3">
+
+                <!-- 行① -->
+                <div class="p-3.5 rounded-md" style="background:var(--bg-soft); border:1px solid var(--line)">
+                  <div class="text-[10.5px] mb-2 font-semibold serif" style="color:var(--accent)">① 行目</div>
+                  <div class="grid grid-cols-[64px_1fr] gap-y-2 gap-x-3 items-center text-[12px]">
+                    <span style="color:var(--txt-3)" class="text-[11px]">日付</span>
+                    <span class="px-2.5 py-1.5 rounded-md mono flex items-center" style="background:var(--bg-panel); border:1px solid var(--line)">2026/05/07<span class="ml-auto" style="color:var(--txt-3)">▾</span></span>
+                    <span style="color:var(--txt-3)" class="text-[11px]">工番</span>
+                    <span class="px-2.5 py-1.5 rounded-md flex items-center gap-2" style="background:var(--bg-panel); border:1px solid var(--line)"><span class="mono">LW25131</span> <span style="color:var(--txt-2)">ABC社 製品A</span><span class="ml-auto" style="color:var(--txt-3)">▾</span></span>
+                    <span style="color:var(--txt-3)" class="text-[11px]">業務</span>
+                    <span class="px-2.5 py-1.5 rounded-md flex items-center gap-2" style="background:var(--bg-panel); border:1px solid var(--line)"><span class="mono">6423</span> 作図<span class="ml-auto" style="color:var(--txt-3)">▾</span></span>
+                    <span style="color:var(--txt-3)" class="text-[11px]">時間</span>
+                    <span class="flex items-center gap-2">
+                      <span class="grid grid-cols-[24px_52px_24px] text-center" style="border:1px solid var(--line); border-radius:5px; overflow:hidden; background:var(--bg-panel)">
+                        <span style="border-right:1px solid var(--line); padding:3px 0; color:var(--txt-2)">▼</span>
+                        <span class="mono py-1">8.0</span>
+                        <span style="border-left:1px solid var(--line); padding:3px 0; color:var(--txt-2)">▲</span>
+                      </span>
+                      <span style="color:var(--txt-3)" class="text-[11px]">時間</span>
+                    </span>
+                    <span style="color:var(--txt-3)" class="text-[11px]">備考</span>
+                    <span class="px-2.5 py-1.5 rounded-md" style="background:var(--bg-panel); border:1px solid var(--line); color:var(--txt-2)">内部レビュー対応</span>
+                  </div>
+                </div>
+
+                <!-- 行② -->
+                <div class="p-3.5 rounded-md" style="background:var(--bg-soft); border:1px solid var(--line)">
+                  <div class="text-[10.5px] mb-2 font-semibold serif" style="color:var(--accent)">② 行目</div>
+                  <div class="grid grid-cols-[64px_1fr] gap-y-2 gap-x-3 items-center text-[12px]">
+                    <span style="color:var(--txt-3)" class="text-[11px]">日付</span>
+                    <span class="px-2.5 py-1.5 rounded-md mono flex items-center" style="background:var(--bg-panel); border:1px solid var(--line)">2026/05/07<span class="ml-auto" style="color:var(--txt-3)">▾</span></span>
+                    <span style="color:var(--txt-3)" class="text-[11px]">工番</span>
+                    <span class="px-2.5 py-1.5 rounded-md flex items-center gap-2" style="background:var(--bg-panel); border:1px solid var(--line)"><span class="mono">LW25130</span> <span style="color:var(--txt-2)">ABC社 製品A</span><span class="ml-auto" style="color:var(--txt-3)">▾</span></span>
+                    <span style="color:var(--txt-3)" class="text-[11px]">業務</span>
+                    <span class="px-2.5 py-1.5 rounded-md flex items-center gap-2" style="background:var(--bg-panel); border:1px solid var(--line)"><span class="mono">6421</span> 客先対応・打合せ<span class="ml-auto" style="color:var(--txt-3)">▾</span></span>
+                    <span style="color:var(--txt-3)" class="text-[11px]">時間</span>
+                    <span class="flex items-center gap-2">
+                      <span class="grid grid-cols-[24px_52px_24px] text-center" style="border:1px solid var(--line); border-radius:5px; overflow:hidden; background:var(--bg-panel)">
+                        <span style="border-right:1px solid var(--line); padding:3px 0; color:var(--txt-2)">▼</span>
+                        <span class="mono py-1">1.5</span>
+                        <span style="border-left:1px solid var(--line); padding:3px 0; color:var(--txt-2)">▲</span>
+                      </span>
+                      <span style="color:var(--txt-3)" class="text-[11px]">時間</span>
+                    </span>
+                    <span style="color:var(--txt-3)" class="text-[11px]">備考</span>
+                    <span class="px-2.5 py-1.5 rounded-md" style="background:var(--bg-panel); border:1px solid var(--line); color:var(--txt-2)">進捗MTG</span>
+                  </div>
+                </div>
+
+              </div>
+            </div>
+
+            <div class="text-[11px] px-3 py-2 rounded-md flex items-start gap-2" style="background:var(--warn-soft); border:1px solid rgba(184,134,42,.35); color:var(--warn)">
+              <span>⚠</span>
+              <span>提出後はスプレッドシート側で直接修正してください（カード上の該当行は読み取り専用になります）</span>
+            </div>
+          </div>
+
+          <div class="px-6 py-3.5 flex items-center justify-end gap-2" style="border-top:1px solid var(--line); background:var(--bg-soft)">
+            <button class="btn-secondary">キャンセル</button>
+            <button class="btn-primary">提出する</button>
+          </div>
+        </div>
+
+        <!-- E. 提出済み状態 -->
+        <div class="mt-12 mb-4">
+          <div class="section-eyebrow mb-1">作業日報 v1 設計</div>
+          <h2 class="section-title">提出済み状態</h2>
+          <p class="section-sub mt-1">提出後、ボタンはチェックマーク表示に置換され、該当の前日行は読み取り専用（グレーアウト）になる。</p>
+        </div>
+
+        <article class="panel rounded-xl overflow-hidden shadow-soft" style="max-width:680px">
+          <header class="px-4 py-3 flex items-center justify-between" style="border-bottom:1px solid var(--line)">
+            <div class="flex items-center gap-2.5">
+              <div class="w-8 h-8 rounded-full grid place-items-center text-[11px] font-semibold text-white av-1">山</div>
+              <div class="leading-tight">
+                <div class="text-[13.5px] font-semibold">山田 太郎</div>
+                <div class="text-[10.5px] mono" style="color:var(--txt-3)">機械設計 · 1028</div>
+              </div>
+            </div>
+            <span class="badge badge-sent">送信済</span>
+          </header>
+          <div class="px-4 py-3.5">
+            <div class="rule">前日までの報告 <span class="text-[10px] tracking-normal" style="color:var(--ok); text-transform:none">· 作業日報 提出済</span></div>
+            <div class="space-y-1.5" style="opacity:.62">
+              <div style="display:grid; grid-template-columns: 56px minmax(0,1fr) 132px 50px 14px; gap:8px; align-items:center; font-size:12.5px; padding:4px 0;">
+                <span class="pill">5/7</span>
+                <span class="truncate"><b class="mono" style="font-weight:600">LW25131</b> 内部レビュー対応</span>
+                <span class="text-[11px] px-2 py-1 rounded-md flex items-center gap-1" style="background:var(--bg-soft); border:1px solid var(--line); color:var(--txt-3)">
+                  <span class="mono">6423</span><span class="truncate"> 作図</span>
+                </span>
+                <span class="mono text-[11.5px] text-right">8.0h</span>
+                <span class="swatch bar-clay" style="opacity:.4"></span>
+              </div>
+              <div style="display:grid; grid-template-columns: 56px minmax(0,1fr) 132px 50px 14px; gap:8px; align-items:center; font-size:12.5px; padding:4px 0;">
+                <span class="pill">5/7</span>
+                <span class="truncate"><b class="mono" style="font-weight:600">LW25130</b> 進捗MTG</span>
+                <span class="text-[11px] px-2 py-1 rounded-md flex items-center gap-1" style="background:var(--bg-soft); border:1px solid var(--line); color:var(--txt-3)">
+                  <span class="mono">6421</span><span class="truncate"> 客先対応</span>
+                </span>
+                <span class="mono text-[11.5px] text-right">1.5h</span>
+                <span class="swatch bar-plum" style="opacity:.4"></span>
+              </div>
+            </div>
+          </div>
+          <footer class="px-4 py-2.5 flex items-center justify-between" style="border-top:1px solid var(--line); background:var(--bg-soft)">
+            <span class="text-[11px] flex items-center gap-1.5" style="color:var(--ok)">
+              <span>✓</span> 日報 2 件提出済 <span class="mono">5/7 13:42</span>
+            </span>
+            <button class="btn-secondary text-xs" style="padding:6px 12px">メール下書き作成</button>
+          </footer>
+        </article>
+
         <!-- ── footer ── -->
         <div class="mt-14 pt-5 flex items-center justify-between text-[11px]" style="border-top: 1px solid var(--line); color:var(--txt-3)">
           <span class="serif" style="font-style: italic">機械設計技術部 タスク管理 — v0.3</span>

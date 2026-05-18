@@ -12,12 +12,13 @@
  */
 
 // ─── キャッシュ設定 ─────────────────────────────────────────────
-/** @const {string} */ var CACHE_KEY_KOBAN    = 'master:koban:v1';
+/** @const {string} */ var CACHE_KEY_KOBAN     = 'master:koban:v1';
 // v2: buildCalendarMapFromRecords_ の ISO 文字列ハンドリング修正に伴いバージョンアップ。
 // 旧 v1 キャッシュには UTC スライスでズレた日付キーが入っているため、新キーで作り直す。
-/** @const {string} */ var CACHE_KEY_CALENDAR = 'master:calendar:v2';
-/** @const {number} */ var CACHE_TTL_SECONDS  = 6 * 60 * 60; // 6 時間
-/** @const {number} */ var CACHE_CHUNK_BYTES  = 90 * 1024;   // 90 KB（100 KB 上限に余裕を持たせる）
+/** @const {string} */ var CACHE_KEY_CALENDAR  = 'master:calendar:v2';
+/** @const {string} */ var CACHE_KEY_WORK_TASK = 'master:worktask:v1';
+/** @const {number} */ var CACHE_TTL_SECONDS   = 6 * 60 * 60; // 6 時間
+/** @const {number} */ var CACHE_CHUNK_BYTES   = 90 * 1024;   // 90 KB（100 KB 上限に余裕を持たせる）
 
 // 社内カレンダーマスタのシート名は実データ通り固定
 /** @const {string} */ var CALENDAR_SHEET_NAME = '社内カレンダーマスタ';
@@ -54,6 +55,37 @@ function getKobanMaster() {
   var rows = parseRows_(sheet);
   cachePut_(CACHE_KEY_KOBAN, rows, CACHE_TTL_SECONDS);
   return rows;
+}
+
+/**
+ * 業務NO.マスタを取得する。
+ * キャッシュが有効な場合はキャッシュから返す。MISS 時は外部ブックから取得してキャッシュに書き戻す。
+ * キャッシュは常に全件で保持し、dept フィルタは取得後に in-memory で行う。
+ *
+ * 戻り値の各オブジェクトキーは実データの日本語列名をそのまま使用:
+ *   { 業務ＩＤ, 業務NO, 業務名, 部署, 説明 }
+ * ※ 業務ＩＤ の「Ｉ」は全角（U+FF29）。実シートのヘッダに揃えるためリテラルで一致させること。
+ *
+ * @param {string} [dept] - 部署名（例: '機械設計'）。指定時は当該部署の行のみ返す。
+ * @returns {Object[]} 業務NO.マスタの Object 配列
+ * @throws {Error} マスタブックを開けない場合、またはシートが見つからない場合
+ */
+function getWorkTaskMaster(dept) {
+  var rows = cacheGet_(CACHE_KEY_WORK_TASK);
+  if (rows === null) {
+    var ss = openMasterSpreadsheet_();
+    var sheet = ss.getSheetByName(WORK_TASK_MASTER_SHEET_NAME);
+    if (!sheet) {
+      throw new Error('MasterService.getWorkTaskMaster: Sheet not found: ' + WORK_TASK_MASTER_SHEET_NAME);
+    }
+    rows = parseRows_(sheet);
+    cachePut_(CACHE_KEY_WORK_TASK, rows, CACHE_TTL_SECONDS);
+  }
+
+  if (!dept) return rows;
+  return rows.filter(function(r) {
+    return String(r['部署'] || '') === String(dept);
+  });
 }
 
 /**
@@ -186,26 +218,32 @@ function refreshMasterCache() {
   // 社内カレンダーキャッシュ削除（分割キーも含む）
   removeChunkedCache_(cache, CACHE_KEY_CALENDAR);
 
+  // 業務NO.マスタキャッシュ削除（分割キーも含む）
+  removeChunkedCache_(cache, CACHE_KEY_WORK_TASK);
+
   Logger.log('MasterService.refreshMasterCache: Cache cleared.');
 }
 
 /**
  * 起動時にフロントエンドへ配信する単一エンドポイント。
  *
- * @returns {{ kobanList: Object[], calendar: Object[], calendarMap: Object }}
- *   kobanList  : 工番マスタ全件（フロントのプルダウン用）
- *   calendar   : 社内カレンダー全件
- *   calendarMap: { "YYYY-MM-DD": "区分文字列", ... }（フロントで O(1) ルックアップ用）
+ * @returns {{ kobanList: Object[], calendar: Object[], calendarMap: Object, workTaskList: Object[] }}
+ *   kobanList    : 工番マスタ全件（フロントのプルダウン用）
+ *   calendar     : 社内カレンダー全件
+ *   calendarMap  : { "YYYY-MM-DD": "区分文字列", ... }（フロントで O(1) ルックアップ用）
+ *   workTaskList : 業務NO.マスタ全件（フロントで部署フィルタする想定）
  */
 function getMasterPayload() {
-  var kobanList   = getKobanMaster();
-  var calendar    = getCalendarAll_();
-  var calendarMap = buildCalendarMapFromRecords_(calendar);
+  var kobanList    = getKobanMaster();
+  var calendar     = getCalendarAll_();
+  var calendarMap  = buildCalendarMapFromRecords_(calendar);
+  var workTaskList = getWorkTaskMaster();
 
   return {
-    kobanList   : kobanList,
-    calendar    : calendar,
-    calendarMap : calendarMap
+    kobanList    : kobanList,
+    calendar     : calendar,
+    calendarMap  : calendarMap,
+    workTaskList : workTaskList
   };
 }
 
