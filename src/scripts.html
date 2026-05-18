@@ -3113,6 +3113,9 @@
           s.indexOf('Invalid hours:')      === 0) {
         return '入力値が不正です。再確認してください。';
       }
+      if (s.indexOf('WORK_TASK_NOT_FOUND:') === 0) {
+        return '選択した業務がマスタに見つかりません。業務マスタを確認してください。';
+      }
       return '提出失敗: ' + s;
     },
 

@@ -87,6 +87,17 @@ function submitDailyReports(staffId, rows) {
       return { success: false, reason: 'ALREADY_SUBMITTED', submittedSeqs: submittedSeqs };
     }
 
+    // ── 業務NO → 業務ＩＤ マップを構築（外部「作業日報」シートには業務ＩＤ(8桁hex)を書く）
+    // 既存運用との一貫性のため、業務NO ではなく業務ＩＤ を保存する。
+    // 注: 列名「業務ＩＤ」の「Ｉ」は全角（U+FF29）。
+    var workTaskMaster = getWorkTaskMaster();
+    var workTaskNoToId = {};
+    workTaskMaster.forEach(function(w) {
+      var no = String(w['業務NO'] || '').trim();
+      var id = String(w['業務ＩＤ'] || '').trim();
+      if (no && id) workTaskNoToId[no] = id;
+    });
+
     // ── 入力バリデーション（全行を先にチェックして部分成功を防ぐ）
     for (var v = 0; v < rows.length; v++) {
       var vRow = rows[v];
@@ -100,6 +111,10 @@ function submitDailyReports(staffId, rows) {
       var vHours = Number(vRow.hours);
       if (!(vHours > 0)) {
         return { success: false, reason: 'Invalid hours: ' + vRow.hours };
+      }
+      // 業務NO がマスタに存在することを確認
+      if (!workTaskNoToId[String(vRow.workTaskNo).trim()]) {
+        return { success: false, reason: 'WORK_TASK_NOT_FOUND: ' + vRow.workTaskNo };
       }
     }
 
@@ -118,15 +133,18 @@ function submitDailyReports(staffId, rows) {
       return { success: false, reason: 'STAFF_CODE_NOT_SET' };
     }
     var dept = staff.dept || '';
-    var submittedAt = nowIso_();
+    // 外部シートの「更新日時」列は Date オブジェクト（既存運用に合わせる）。
+    // 内部 DailyReports.dailyReportSubmittedAt は ISO 文字列のまま使用する。
+    var submittedAtDate = new Date();
+    var submittedAtIso  = submittedAtDate.toISOString();
 
     // ── 各行 append ─────────────────────────────────────────
     for (var i = 0; i < rows.length; i++) {
       var row = rows[i];
-      var jissekiId = Utilities.getUuid().replace(/-/g, '').substring(0, 8);
-      var dateObj   = new Date(row.date + 'T00:00:00');
-      var taskNo    = Number(row.workTaskNo);
-      var hours     = Number(row.hours);
+      var jissekiId  = Utilities.getUuid().replace(/-/g, '').substring(0, 8);
+      var dateObj    = new Date(row.date + 'T00:00:00');
+      var workTaskId = workTaskNoToId[String(row.workTaskNo).trim()];
+      var hours      = Number(row.hours);
 
       // 11 列: 実績ID | フォームID | 日付 | 作業員 | 工番 | 部署 | 業務 | 時間 | 送信履歴 | 備考 | 更新日時
       sheet.appendRow([
@@ -136,11 +154,11 @@ function submitDailyReports(staffId, rows) {
         staffCodeStr,                // 作業員（文字列のまま append。Sheets が表示型に変換）
         row.kobanCode || '',         // 工番
         dept,                        // 部署
-        taskNo,                      // 業務
+        workTaskId,                  // 業務（8桁hex の業務ＩＤ）
         hours,                       // 時間
         '',                          // 送信履歴: 空（後で人手で「送信済」記入可）
         row.note || '',              // 備考
-        submittedAt                  // 更新日時
+        submittedAtDate              // 更新日時（Date オブジェクト）
       ]);
 
       ids.push(jissekiId);
@@ -155,7 +173,7 @@ function submitDailyReports(staffId, rows) {
       });
       if (existing) {
         updateRow_(SHEET_NAMES.DAILY_REPORTS, existing.id, {
-          dailyReportSubmittedAt: submittedAt
+          dailyReportSubmittedAt: submittedAtIso
         });
       }
     });
