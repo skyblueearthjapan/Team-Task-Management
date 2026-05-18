@@ -104,6 +104,10 @@ function submitDailyReports(staffId, rows) {
       if (!vRow.date || !/^\d{4}-\d{2}-\d{2}$/.test(String(vRow.date))) {
         return { success: false, reason: 'Invalid date: ' + vRow.date };
       }
+      // 工番は必須（作業日報として工番なしの行は許可しない）
+      if (!vRow.kobanCode || String(vRow.kobanCode).trim() === '') {
+        return { success: false, reason: 'KOBAN_REQUIRED' };
+      }
       var vTaskNo = Number(vRow.workTaskNo);
       if (!vTaskNo || isNaN(vTaskNo)) {
         return { success: false, reason: 'Invalid workTaskNo: ' + vRow.workTaskNo };
@@ -187,4 +191,32 @@ function submitDailyReports(staffId, rows) {
   } finally {
     lock.releaseLock();
   }
+}
+
+// ════════════════════════════════════════════════════════════════
+// B. 運用ユーティリティ（GAS エディタから手動実行）
+// ════════════════════════════════════════════════════════════════
+
+/**
+ * 全スタッフの内部 DailyReports.dailyReportSubmittedAt をクリアして
+ * 「提出済み」状態を未提出に戻す。テスト用途のワンタイム関数。
+ *
+ * 使い方: GAS エディタで本関数を選択 → 実行 → ログで件数を確認
+ *
+ * 注: 外部「作業日報」シートに append された行は削除しない。
+ *     必要なら該当行をスプレッドシートで手動削除してください。
+ *
+ * @returns {{ cleared: number }} クリアした行数
+ */
+function resetAllDailyReportSubmissionFlags() {
+  var rows = listAll(SHEET_NAMES.DAILY_REPORTS);
+  var cleared = 0;
+  rows.forEach(function(r) {
+    if (r.dailyReportSubmittedAt) {
+      updateRow_(SHEET_NAMES.DAILY_REPORTS, r.id, { dailyReportSubmittedAt: '' });
+      cleared++;
+    }
+  });
+  Logger.log('resetAllDailyReportSubmissionFlags: cleared ' + cleared + ' row(s)');
+  return { cleared: cleared };
 }

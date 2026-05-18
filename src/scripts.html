@@ -3101,7 +3101,8 @@
       'STAFF_NOT_FOUND':      'スタッフ情報が見つかりません。',
       'STAFF_CODE_NOT_SET':   '作業員コードが未設定です。管理者に連絡してください。',
       'NOT_REPORT_REQUIRED':  'このスタッフは作業日報の対象外です。',
-      'NO_ROWS':              '提出対象の行がありません。'
+      'NO_ROWS':              '提出対象の行がありません。',
+      'KOBAN_REQUIRED':       '工番が未入力の行があります。工番を選択してください。'
     },
 
     _reasonToMessage: function (reason) {
@@ -3269,7 +3270,7 @@
         var note       = (node.querySelector('.dr-note')  || {}).value || '';
         var hours = parseFloat(hoursRaw);
         if (isNaN(hours)) hours = 0;
-        if (!dateRaw || !workTaskNo || hours <= 0) {
+        if (!dateRaw || !kobanCode || !workTaskNo || hours <= 0) {
           invalid = true;
         }
         rows.push({
@@ -3283,7 +3284,7 @@
       });
 
       if (invalid) {
-        toast('日付・業務・時間（>0）は必須です', 'warn');
+        toast('日付・工番・業務・時間（>0）は必須です', 'warn');
         return;
       }
 
