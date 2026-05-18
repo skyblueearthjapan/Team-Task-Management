@@ -2085,9 +2085,16 @@
 
         // CRITICAL FIX: DailyReports スキーマの列名は 'detail'（'note' ではない）
         // workTypeName / note / dateRange はクライアント側表示用のみで永続化されない
+        // FIX: section に応じて reportDate を選ぶ。カードの本日/前日振り分けは
+        //   reportDate ベース（_getPrevReps / todayReps フィルタ）なので、
+        //   prev に追加するときは Store.prevWorkingDate を使わないと
+        //   本日カードに出現してしまう。
+        var recordDate = (section === 'today')
+          ? Store.today
+          : (Store.prevWorkingDate || Store.today);
         var record = {
           staffId:     s.id,
-          reportDate:  Store.today,
+          reportDate:  recordDate,
           section:     section,
           seq:         _genRecordId(),
           kobanCode:   koban,
@@ -2097,7 +2104,7 @@
           // 以下は Store ローカル表示用（Backend では objectToRow_ により無視される）
           workTypeName: wtName,
           note:        wtName,
-          dateRange:   Store.today.slice(5).replace('-', '/')
+          dateRange:   recordDate.slice(5).replace('-', '/')
         };
 
         if (!Store.reports[s.id]) Store.reports[s.id] = [];
