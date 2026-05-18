@@ -699,5 +699,17 @@
     font-family: "JetBrains Mono", ui-monospace, monospace;
     font-feature-settings: "tnum";
   }
+
+  /* 日報提出モーダル: 行数が多くなっても画面内に収まり、本体だけスクロールする */
+  #daily-report-modal .modal-panel {
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+  }
+  #daily-report-modal .dr-body {
+    overflow-y: auto;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
 </style>
 
