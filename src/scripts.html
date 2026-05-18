@@ -3181,7 +3181,8 @@
 
     _buildRowHtml: function (r, idx, staff) {
       var dept = staff.dept || '';
-      var dateStr = r.reportDate ? toYMD(r.reportDate).replace(/-/g, '/') : '';
+      // 日付は YYYY-MM-DD 形式で <input type="date"> に渡す（編集可能）
+      var dateInputVal = r.reportDate ? toYMD(r.reportDate) : Store.today;
       // High 3: 工番は datalist パターン（GanttEditModal と同じ検索可能コンボ）
       // value に「工番コード  受注先  品名」を連結して全フィールド検索を可能にする。
       // 各行ごとに datalist の id を unique にする。
@@ -3216,8 +3217,10 @@
       var note = r.detail || r.note || '';
 
       return '<div class="dr-row" data-idx="' + idx + '">' +
-        '<div class="text-[10.5px] mb-2 font-semibold" style="color:var(--accent)">' + (idx + 1) + ' 行目 <span style="color:var(--txt-3); font-weight:400">· ' + esc(dateStr) + '</span></div>' +
+        '<div class="text-[10.5px] mb-2 font-semibold" style="color:var(--accent)">' + (idx + 1) + ' 行目</div>' +
         '<div class="dr-row-grid">' +
+          '<span class="dr-label">日付</span>' +
+          '<input type="date" class="dr-cell dr-date" value="' + escAttr(dateInputVal) + '">' +
           '<span class="dr-label">工番</span>' +
           '<span>' +
             '<datalist id="' + datalistId + '">' + kobanOptions + '</datalist>' +
@@ -3255,6 +3258,7 @@
         var src = self._rows[idx];
         if (!src) return;
         // High 3: datalist 入力なので先頭トークンから工番コードを抽出
+        var dateRaw    = (node.querySelector('.dr-date')  || {}).value || '';
         var kobanRaw   = (node.querySelector('.dr-koban') || {}).value || '';
         var kobanCode  = GanttEditModal._extractKobanCode(kobanRaw);
         var workTaskNo = (node.querySelector('.dr-task')  || {}).value || '';
@@ -3262,11 +3266,11 @@
         var note       = (node.querySelector('.dr-note')  || {}).value || '';
         var hours = parseFloat(hoursRaw);
         if (isNaN(hours)) hours = 0;
-        if (!workTaskNo || hours <= 0) {
+        if (!dateRaw || !workTaskNo || hours <= 0) {
           invalid = true;
         }
         rows.push({
-          date:              src.reportDate ? toYMD(src.reportDate) : Store.today,
+          date:              dateRaw || (src.reportDate ? toYMD(src.reportDate) : Store.today),
           kobanCode:         kobanCode,
           workTaskNo:        workTaskNo,
           hours:             hours,
@@ -3276,7 +3280,7 @@
       });
 
       if (invalid) {
-        toast('業務 と 時間（>0）は必須です', 'warn');
+        toast('日付・業務・時間（>0）は必須です', 'warn');
         return;
       }
 
