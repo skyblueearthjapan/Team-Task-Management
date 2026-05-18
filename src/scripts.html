@@ -1547,10 +1547,40 @@
         var hoursHtml = submitted
           ? '<span class="mono text-[11.5px] text-right">' + esc(hoursStr || '0.0') + 'h</span>'
           : '<input type="number" class="pp-hours" data-seq="' + escAttr(String(r.seq)) + '" data-staff-id="' + escAttr(r.staffId) + '" min="0" max="24" step="0.5" value="' + escAttr(hoursStr) + '" placeholder="0.0">';
-        var workTextHtml = '<span class="truncate">' + (r.kobanCode ? '<b class="mono" style="font-weight:600">' + esc(r.kobanCode) + '</b> ' : '') + wtName + '</span>';
+        // 工番セル: 提出済みは表示テキストの span、未提出は datalist 検索コンボ
+        var kobanCellHtml;
+        if (submitted) {
+          var lockedKobanText = r.kobanCode
+            ? (r.kobanCode + (customer ? '  ' + customer : '') + (productName ? '  ' + productName : ''))
+            : '';
+          kobanCellHtml = '<span class="text-[11px] px-2 py-1 rounded-md truncate" title="' + kobanInfoTitle + '" style="background:var(--bg-soft); border:1px solid var(--line); color:var(--txt-3); display:block">' + esc(lockedKobanText) + '</span>';
+        } else {
+          var kobanDatalistId = 'pp-koban-datalist-' + escAttr(String(r.staffId)) + '-' + escAttr(String(r.seq));
+          var kobanOptions = '<option value="（一般作業）">（一般作業）</option>' +
+            (Store.kobanList || []).map(function (k) {
+              var disp = k['工番'] + (k['受注先'] ? '  ' + k['受注先'] : '') + (k['品名'] ? '  ' + k['品名'] : '');
+              return '<option value="' + escAttr(disp) + '"></option>';
+            }).join('');
+          var kobanInputVal = '';
+          if (r.kobanCode) {
+            var km = Store.kobanByCode ? Store.kobanByCode(r.kobanCode) : null;
+            if (km) {
+              kobanInputVal = r.kobanCode + (km['受注先'] ? '  ' + km['受注先'] : '') + (km['品名'] ? '  ' + km['品名'] : '');
+            } else {
+              kobanInputVal = r.kobanCode;
+            }
+          }
+          kobanCellHtml = '<span>' +
+            '<datalist id="' + kobanDatalistId + '">' + kobanOptions + '</datalist>' +
+            '<input type="text" class="pp-koban koban-search-input" list="' + kobanDatalistId + '" data-seq="' + escAttr(String(r.seq)) + '" data-staff-id="' + escAttr(r.staffId) + '" autocomplete="off" placeholder="工番を選択" value="' + escAttr(kobanInputVal) + '" title="' + kobanInfoTitle + '">' +
+            '</span>';
+        }
+        // detail は工番と分離して独立カラムへ
+        var detailHtml = '<span class="truncate" title="' + escAttr(wtNameRaw) + '">' + wtName + '</span>';
         return '<div class="row-line-prev' + lockCls + '">' +
           pill +
-          workTextHtml +
+          kobanCellHtml +
+          detailHtml +
           taskHtml +
           hoursHtml +
           swatch +
@@ -1712,6 +1742,24 @@
           rec.continued = val;
           // FIX-A: 保存後に State を保持（再取得しない）
           SaveQueue.flushNow(rec);
+        });
+      });
+
+      // ── 作業日報 v1: 前日行の工番プルダウン（datalist 検索コンボ） ──
+      // 空文字保存も valid（前日行の空工番に値を付けたり、既存値をクリアしたりするユースケース）。
+      // change イベント確定後に ReportView.render() で受注先・品名表示を反映する。
+      card.querySelectorAll('.pp-koban').forEach(function (inp) {
+        inp.addEventListener('change', function () {
+          var staffId = inp.dataset.staffId;
+          var seq = inp.dataset.seq;
+          if (!Store.reports[staffId]) return;
+          var rec = Store.reports[staffId].find(function (r) { return String(r.seq) === String(seq); });
+          if (!rec) return;
+          var rawVal = String(inp.value || '').trim();
+          // 空入力時は工番クリア、それ以外は datalist パターンで抽出
+          rec.kobanCode = rawVal ? GanttEditModal._extractKobanCode(rawVal) : '';
+          SaveQueue.flushNow(rec);
+          if (typeof ReportView !== 'undefined' && ReportView.render) ReportView.render();
         });
       });
 

@@ -599,10 +599,10 @@
   }
 
   /* ── 作業日報 v1: 前日行（reportRequired=TRUE） ── */
-  /* wireframe section A: 56px(date) | 1fr(koban+detail) | 132px(業務) | 50px(時間) | 14px(swatch) | 操作 */
+  /* 7 カラム構成: 56px(date) | 200px(工番) | 1fr(detail) | 132px(業務) | 50px(時間) | 14px(swatch) | 操作 */
   .row-line-prev {
     display: grid;
-    grid-template-columns: 56px minmax(0,1fr) 132px 50px 14px auto;
+    grid-template-columns: 56px 200px minmax(0,1fr) 132px 50px 14px auto;
     gap: 8px;
     align-items: center;
     font-size: 12.5px;
@@ -610,6 +610,20 @@
     min-width: 0;
   }
   .row-line-prev > * { min-width: 0; }
+  .row-line-prev .pp-koban {
+    font-size: 11px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: var(--bg-soft);
+    border: 1px solid var(--line);
+    color: var(--txt-2);
+    width: 100%;
+    height: 26px;
+    box-sizing: border-box;
+    font-family: "Inter", "Noto Sans JP", sans-serif;
+  }
+  .row-line-prev .pp-koban:focus { outline: none; border-color: var(--accent); }
+  .row-line-prev .pp-koban::placeholder { color: var(--txt-3); }
   .row-line-prev .pp-task {
     font-size: 11px;
     padding: 4px 8px;
