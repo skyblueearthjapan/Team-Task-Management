@@ -126,12 +126,16 @@ function submitDailyReports(staffId, rows) {
     }
 
     var ids = [];
-    // 作業員コードは「4桁数値文字列」運用なのでゼロ落ちを避けるため文字列のまま渡す
-    // （Number 化すると '0123' → 123 となり仕様逸脱）。
-    var staffCodeStr = String(staff.staffCode).trim();
-    if (!staffCodeStr) {
+    // 作業員コードは「4桁数値文字列」運用なのでゼロ落ちを避けるため文字列のまま渡す。
+    // さらに、appendRow に "1057" のような数字文字列を渡すと Sheets が自動で
+    // 数値型に変換してしまい、既存行（左寄せ＝テキスト）と表示が揃わなくなる。
+    // 先頭にアポストロフィを付けることで強制的にテキストとして保存する
+    // （セルには「'」は表示されない、Sheets の慣習）。
+    var staffCodeRaw = String(staff.staffCode).trim();
+    if (!staffCodeRaw) {
       return { success: false, reason: 'STAFF_CODE_NOT_SET' };
     }
+    var staffCodeStr = "'" + staffCodeRaw;
     var dept = staff.dept || '';
     // 外部シートの「更新日時」列は Date オブジェクト（既存運用に合わせる）。
     // 内部 DailyReports.dailyReportSubmittedAt は ISO 文字列のまま使用する。
