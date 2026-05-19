@@ -1493,10 +1493,13 @@
       var kobanInfoTitle = escAttr([r.kobanCode, customer, productName].filter(Boolean).join(' '));
 
       // Issue 6/C: 操作ボタン
+      // ✎ 編集ボタン共通（本日・前日とも）。data-section で開く対象セクションを切り替える。
+      var editBtn = '<button class="btn-edit-row" data-seq="' + escAttr(String(r.seq)) + '" data-staff-id="' + escAttr(r.staffId) + '" data-section="' + (isToday ? 'today' : 'prev') + '" title="編集" style="font-size:10px;padding:2px 6px;border:1px solid var(--line-2);border-radius:4px;background:var(--bg-panel);cursor:pointer;color:var(--txt-2)">✎</button>';
       var actionBtn = '';
       if (isToday) {
-        // 「📋 前日へコピー」＋「× 削除」ボタン
-        actionBtn = '<button class="btn-copy-prev" data-seq="' + escAttr(String(r.seq)) + '" data-staff-id="' + escAttr(r.staffId) + '" title="前日へコピー" style="font-size:10px;padding:2px 6px;border:1px solid var(--line-2);border-radius:4px;background:var(--bg-panel);cursor:pointer;color:var(--txt-2)">📋</button>' +
+        // 「✎ 編集」＋「📋 前日へコピー」＋「× 削除」ボタン
+        actionBtn = editBtn +
+          '<button class="btn-copy-prev" data-seq="' + escAttr(String(r.seq)) + '" data-staff-id="' + escAttr(r.staffId) + '" title="前日へコピー" style="font-size:10px;padding:2px 6px;border:1px solid var(--line-2);border-radius:4px;background:var(--bg-panel);cursor:pointer;color:var(--txt-2)">📋</button>' +
           '<button class="btn-del-today-row" data-seq="' + escAttr(String(r.seq)) + '" data-staff-id="' + escAttr(r.staffId) + '" title="削除" style="font-size:10px;padding:2px 6px;border:1px solid rgba(161,59,42,.3);border-radius:4px;background:var(--bg-panel);cursor:pointer;color:var(--err)">×</button>';
       } else {
         // Issue C: 継続/完了セレクト（continued フィールド）
@@ -1505,8 +1508,9 @@
           '<option value="false"' + (isContinued ? '' : ' selected') + '>完了</option>' +
           '<option value="true"'  + (isContinued ? ' selected' : '') + '>継続</option>' +
           '</select>';
-        // 「↑ 本日へコピー」＋「× 削除」ボタン
-        actionBtn = statusSel + '<button class="btn-copy-to-today-row" data-seq="' + escAttr(String(r.seq)) + '" title="本日へコピー" style="font-size:10px;padding:2px 6px;border:1px solid var(--line-2);border-radius:4px;background:var(--bg-panel);cursor:pointer;color:var(--txt-2)">↑</button>' +
+        // 「✎ 編集」＋「↑ 本日へコピー」＋「× 削除」ボタン
+        actionBtn = statusSel + editBtn +
+          '<button class="btn-copy-to-today-row" data-seq="' + escAttr(String(r.seq)) + '" title="本日へコピー" style="font-size:10px;padding:2px 6px;border:1px solid var(--line-2);border-radius:4px;background:var(--bg-panel);cursor:pointer;color:var(--txt-2)">↑</button>' +
           '<button class="btn-del-row" data-seq="' + escAttr(String(r.seq)) + '" data-staff-id="' + escAttr(r.staffId) + '" title="削除" style="font-size:10px;padding:2px 6px;border:1px solid rgba(161,59,42,.3);border-radius:4px;background:var(--bg-panel);cursor:pointer;color:var(--err)">×</button>';
       }
 
@@ -1675,6 +1679,19 @@
       card.querySelectorAll('.row-add').forEach(function (el) {
         el.addEventListener('click', function () {
           ReportView._openInlineAdd(s, el.dataset.section);
+        });
+      });
+
+      // ✎ 編集ボタン（本日・前日 共通）
+      card.querySelectorAll('.btn-edit-row').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var staffId = btn.dataset.staffId;
+          var seq     = btn.dataset.seq;
+          var section = btn.dataset.section || 'today';
+          var rec = (Store.reports[staffId] || []).find(function (r) {
+            return String(r.seq) === String(seq);
+          });
+          if (rec) ReportView._openInlineAdd(s, section, rec);
         });
       });
 
@@ -1859,10 +1876,13 @@
 
       // CRITICAL FIX: detail を Backend スキーマに合わせて設定
       var detailText = orig.detail || orig.note || orig.workTypeName || '';
+      // FIX: reportDate を Store.prevWorkingDate にする（Store.today だとカードの
+      //   本日/前日振り分けフィルタが reportDate ベースのため本日に出てしまう）
+      var prevDate = Store.prevWorkingDate || Store.today;
       // Issue 6: 「引き続き対応」マーカーを既定で true に（コピー = 継続中の意思表示）
       var newRow = {
         staffId:     staffId,
-        reportDate:  Store.today,
+        reportDate:  prevDate,
         section:     'prev',
         seq:         _genRecordId(),
         kobanCode:   orig.kobanCode   || '',
@@ -1875,7 +1895,7 @@
         // Store 表示用（前日までの日付ラベル）
         workTypeName: orig.workTypeName || detailText,
         note:        detailText,
-        dateRange:   (Store.prevWorkingDate || '').slice(5).replace('-', '/') || Store.today.slice(5).replace('-', '/')
+        dateRange:   prevDate.slice(5).replace('-', '/')
       };
 
       Store.reports[staffId].push(newRow);
@@ -1918,14 +1938,19 @@
     },
 
     // Issue 4: インライン追加フォームに期間フィールド追加
-    _openInlineAdd: function (s, section) {
+    // existingRec を渡すと「編集モード」になり、フォームを既存値で初期化して
+    // 保存時に既存レコードを mutate する（新規行は追加しない）。
+    _openInlineAdd: function (s, section, existingRec) {
       var containerId = section === 'today' ? 'today-rows-' + s.id : 'prev-rows-' + s.id;
       var container = document.getElementById(containerId);
       if (!container) return;
 
-      // 既存フォームがあれば除去（トグル動作）
+      // 既存フォームがあれば除去（編集モード起動時は常に再構築するためトグルは新規時のみ）
       var existing = container.querySelector('.inline-add-form');
-      if (existing) { existing.remove(); return; }
+      if (existing) {
+        existing.remove();
+        if (!existingRec) return; // 新規モードはトグル、編集モードは継続
+      }
 
       var form = document.createElement('div');
       form.className = 'inline-add-form';
@@ -2046,6 +2071,48 @@
       container.appendChild(form);
       kobanSel.focus();
 
+      // 編集モード: existingRec から既存値をフォームにプリフィル
+      if (existingRec) {
+        // 工番
+        if (existingRec.kobanCode) {
+          var prefKm = Store.kobanByCode ? Store.kobanByCode(existingRec.kobanCode) : null;
+          if (prefKm) {
+            kobanSel.value = existingRec.kobanCode +
+              (prefKm['受注先'] ? '  ' + prefKm['受注先'] : '') +
+              (prefKm['品名']   ? '  ' + prefKm['品名']   : '');
+          } else {
+            kobanSel.value = existingRec.kobanCode;
+          }
+          // kobanInfo の表示を更新するため input イベントを発火
+          var evt;
+          try { evt = new Event('input', { bubbles: true }); }
+          catch (e) { evt = document.createEvent('Event'); evt.initEvent('input', true, true); }
+          kobanSel.dispatchEvent(evt);
+        }
+        // 期間（today のみ）
+        if (section === 'today' && existingRec.duration) {
+          var dur = String(existingRec.duration);
+          if (DURATION_OPTIONS.indexOf(dur) >= 0) {
+            durationSel.value = dur;
+          } else {
+            durationSel.value = '__custom__';
+            durationCustom.value = dur;
+            durationCustom.style.display = '';
+          }
+        }
+        // 継続/完了（prev のみ）
+        if (section !== 'today' && continuedSel) {
+          var isCon = (existingRec.continued === true ||
+                       existingRec.continued === 'true' ||
+                       existingRec.continued === 'TRUE');
+          continuedSel.value = isCon ? 'true' : 'false';
+        }
+        // 作業内容
+        textarea.value = existingRec.detail || existingRec.note || existingRec.workTypeName || '';
+        counter.textContent = textarea.value.length + ' / 500';
+        saveBtn.textContent = '更新';
+      }
+
       textarea.addEventListener('input', function () {
         var len = textarea.value.length;
         counter.textContent = len + ' / 500';
@@ -2083,6 +2150,21 @@
           continuedVal = (continuedSel.value === 'true');
         }
 
+        // 編集モード: 既存レコードを mutate して保存（新規行は追加しない）
+        if (existingRec) {
+          existingRec.kobanCode    = koban;
+          existingRec.detail       = wtName;
+          existingRec.duration     = durVal;
+          existingRec.continued    = continuedVal;
+          existingRec.workTypeName = wtName;
+          existingRec.note         = wtName;
+          form.remove();
+          ReportView.render();
+          SaveQueue.flushNow(existingRec);
+          return;
+        }
+
+        // 新規モード:
         // CRITICAL FIX: DailyReports スキーマの列名は 'detail'（'note' ではない）
         // workTypeName / note / dateRange はクライアント側表示用のみで永続化されない
         // FIX: section に応じて reportDate を選ぶ。カードの本日/前日振り分けは
