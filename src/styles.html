@@ -711,5 +711,18 @@
     flex: 1 1 auto;
     min-height: 0;
   }
+
+  /* AI 補助 / AI モード モーダル: 解析結果が多くなっても画面内に収まり、本体だけスクロールする */
+  #ai-assist-modal .modal-panel,
+  #ai-mode-modal .modal-panel {
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+  }
+  .ai-modal-body {
+    overflow-y: auto;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
 </style>
 
