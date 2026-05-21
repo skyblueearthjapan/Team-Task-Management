@@ -3253,9 +3253,16 @@
 
       // 行リスト
       var rowsEl = document.getElementById('dr-rows');
-      if (rowsEl) rowsEl.innerHTML = this._rows.map(function (r, i) {
-        return DailyReportModal._buildRowHtml(r, i, staff);
-      }).join('');
+      if (rowsEl) {
+        rowsEl.innerHTML = this._rows.map(function (r, i) {
+          return DailyReportModal._buildRowHtml(r, i, staff);
+        }).join('');
+        // 時間入力の変更で合計時間表示をリアルタイム更新
+        rowsEl.querySelectorAll('.dr-hours').forEach(function (inp) {
+          inp.addEventListener('input', function () { DailyReportModal._updateTotalHours(); });
+        });
+      }
+      DailyReportModal._updateTotalHours();
 
       // 提出ボタン状態
       var subBtn = document.getElementById('dr-modal-submit');
@@ -3263,6 +3270,22 @@
         subBtn.disabled = false;
         subBtn.textContent = '提出する';
       }
+    },
+
+    /** 全行の dr-hours を合計してフッタ表示を更新。8 時間未満は warn 色、8 時間以上は ok 色。 */
+    _updateTotalHours: function () {
+      var modal = document.getElementById('daily-report-modal');
+      if (!modal) return;
+      var total = 0;
+      modal.querySelectorAll('.dr-hours').forEach(function (inp) {
+        var v = parseFloat(inp.value);
+        if (!isNaN(v) && v > 0) total += v;
+      });
+      var el = document.getElementById('dr-total-hours');
+      if (!el) return;
+      el.textContent = total.toFixed(1);
+      var wrap = el.parentElement;
+      if (wrap) wrap.style.color = (total >= 8) ? 'var(--ok)' : 'var(--warn)';
     },
 
     _buildRowHtml: function (r, idx, staff) {
@@ -3368,6 +3391,14 @@
       if (invalid) {
         toast('日付・工番・業務・時間（>0）は必須です', 'warn');
         return;
+      }
+
+      // 合計時間が 8H 未満の場合は確認ダイアログ（8H 以上なら確認なし）
+      var totalHours = rows.reduce(function (sum, r) { return sum + (r.hours || 0); }, 0);
+      if (totalHours < 8) {
+        if (!window.confirm('合計 ' + totalHours.toFixed(1) + ' 時間です（8 時間未満）。このまま提出しますか？')) {
+          return;
+        }
       }
 
       if (subBtn) { subBtn.disabled = true; subBtn.textContent = '提出中…'; }

@@ -95,9 +95,12 @@
         ⚠ 提出後はスプレッドシート側で直接修正してください
       </div>
     </div>
-    <div class="px-5 py-3 flex items-center justify-end gap-2" style="border-top:1px solid var(--line); background:var(--bg-soft)">
-      <button id="dr-modal-cancel" class="btn-secondary">キャンセル</button>
-      <button id="dr-modal-submit" class="btn-primary">提出する</button>
+    <div class="px-5 py-3 flex items-center justify-between gap-2" style="border-top:1px solid var(--line); background:var(--bg-soft)">
+      <span class="text-[12px]" style="color:var(--txt-2)">合計 <span id="dr-total-hours" class="mono font-semibold">0.0</span> 時間</span>
+      <div class="flex items-center gap-2">
+        <button id="dr-modal-cancel" class="btn-secondary">キャンセル</button>
+        <button id="dr-modal-submit" class="btn-primary">提出する</button>
+      </div>
     </div>
   </div>
 </div>
