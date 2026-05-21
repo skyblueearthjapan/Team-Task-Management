@@ -198,14 +198,15 @@ function buildMailBody(params) {
       if (kobanParts.length > 0) {
         lines.push((idx + 1) + '. ' + kobanParts.join(' '));
       }
-      // 2行目: 作業内容 + （予定工数: ...） + 継続中
+      // 2行目: 作業内容 + （予定工数: ...）
+      // ※ 本日行は予定なので状態語（継続中 / 完了）は付けない。
       var detailStr  = String(item.detail).trim();
       var durationStr = (item.duration && String(item.duration).trim() !== '')
                         ? '（予定工数: ' + String(item.duration).trim() + '）'
                         : '';
       // kobanCode がない場合は番号を2行目に付ける
       var prefix = kobanParts.length > 0 ? '   ' : (idx + 1) + '. ';
-      lines.push(prefix + detailStr + durationStr + ' 継続中');
+      lines.push(prefix + detailStr + durationStr);
       lines.push('');
     });
   } else {
