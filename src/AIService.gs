@@ -548,11 +548,25 @@ function isValidKobanCode_(code) {
   if (!code) return false;
   var n = normalizeKobanCode_(code);
   if (!n) return false;
-  if (n.length < 3 || n.length > 20) return false;
+  if (n.length < 2 || n.length > 20) return false;
   // 正規化後は ASCII 大文字 + 数字 + ハイフンのみ許容
   // 日本語文字（漢字等）が混入している場合は拒否（ハルシネーション対策）
   if (!/^[A-Z0-9-]+$/.test(n)) return false;
-  // 英字を含み、かつ数字を含む（工番コードの最低条件）
+  // マスタ照合をトラストソースとする: 工番マスタに登録されていれば
+  // フォーマット（TS / EM / SE / 数字のみ / 短コード等）を問わず採用。
+  try {
+    var master = getKobanMaster();
+    var found = master.some(function(k) {
+      return normalizeKobanCode_(k['工番']) === n;
+    });
+    if (found) return true;
+  } catch (e) {
+    // マスタ取得失敗時は次のフォールバック判定に進む
+    Logger.log('[AIService.isValidKobanCode_] Master lookup failed: ' + e.message);
+  }
+  // マスタに無い場合のハルシネーション対策フォールバック:
+  // 「英字を含み、かつ数字を含み、長さ 3 以上」の従来ルールで判定する。
+  if (n.length < 3) return false;
   var hasAlpha = /[A-Z]/.test(n);
   var hasDigit = /[0-9]/.test(n);
   return hasAlpha && hasDigit;
