@@ -118,13 +118,12 @@ if exist %EXE_NAME%.spec del %EXE_NAME%.spec
 if exist %BAKED_CONFIG% del %BAKED_CONFIG%
 
 echo.
-echo Distribution (no env vars needed on target PCs):
+echo Distribution (no env vars or config files needed on target PCs):
 echo   1. Copy %DIST_DIR%\%EXE_NAME%.exe to a shared folder
 echo   2. Each staff copies it to their local PC
-echo   3. Each staff creates outlook_email.txt next to the EXE
-echo      and writes their Outlook account email on a single line.
-echo      Example: yamada@lineworks-local.info
-echo   4. Double-click the EXE to run (use Task Scheduler for auto-start)
+echo   3. Double-click the EXE to run (use Task Scheduler for auto-start)
+echo      The agent auto-detects the Outlook default account email
+echo      on startup. No per-PC configuration needed.
 echo.
 echo Security note:
 echo   The API token is embedded in this EXE.
@@ -132,11 +131,13 @@ echo   Limit distribution to the engineering department only.
 echo   If the token is rotated, rebuild and redistribute.
 echo.
 echo Routing note (v1.1.0):
-echo   This build requires outlook_email.txt next to the EXE
-echo   (or TEAMTASK_OUTLOOK_EMAIL env var).
-echo   Without it, the agent will refuse to start.
+echo   On startup the agent resolves the Outlook account email in this
+echo   order: TEAMTASK_OUTLOOK_EMAIL env var, then outlook_email.txt
+echo   next to the EXE, then Outlook COM auto-detection (default).
+echo   The override files are optional and only needed when the Outlook
+echo   default account does not match the staff registered email.
 echo   The agent picks only MailQueue rows where targetStaffEmail
-echo   matches the configured Outlook email, so the draft is created
+echo   matches the resolved Outlook email, so the draft is created
 echo   on the right person's PC.
 
 endlocal

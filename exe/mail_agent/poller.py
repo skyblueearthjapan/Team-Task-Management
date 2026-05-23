@@ -17,7 +17,7 @@ from typing import Optional
 
 import requests
 
-from .config import EXE_API_TOKEN, HOSTNAME, OUTLOOK_EMAIL, WEBAPP_URL
+from .config import EXE_API_TOKEN, HOSTNAME, WEBAPP_URL
 from .logger import logger
 
 # ─── 定数 ─────────────────────────────────────────────────────────
@@ -97,8 +97,8 @@ def _post(payload: dict) -> Optional[dict]:
 # ─── 公開 API ─────────────────────────────────────────────────────
 
 def pick_mail_item(
-    host: str = HOSTNAME,
-    outlook_email: str = OUTLOOK_EMAIL,
+    host: str,
+    outlook_email: str,
 ) -> Optional[dict]:
     """
     GAS doPost に action='pickMailItem' を POST し、
@@ -109,7 +109,7 @@ def pick_mail_item(
       一致する pending のみ返す。未送付は常に None が返る。
 
     :param host:          EXE 識別子として使用するホスト名
-    :param outlook_email: 自 PC の Outlook 既定アカウントメール
+    :param outlook_email: 自 PC の Outlook 既定アカウントメール（必須）
     :returns: MailQueue レコード dict、または None（該当 pending なし or 失敗）
     """
     result = _post({

@@ -10,18 +10,21 @@ config.py - TeamTaskMail 設定モジュール
 
 担当者ルーティング (v2):
   各 PC の Outlook アカウントメールを OUTLOOK_EMAIL として保持する。
-  解決順:
-    1. 環境変数 TEAMTASK_OUTLOOK_EMAIL
-    2. EXE と同じフォルダにある outlook_email.txt （1 行記入）
-  どちらも空のときは validate() で起動拒否する。
+  解決順 (main.py 起動時):
+    1. 環境変数 TEAMTASK_OUTLOOK_EMAIL（明示オーバーライド）
+    2. EXE と同じフォルダにある outlook_email.txt（任意の上書き）
+    3. Outlook COM から既定アカウントを自動検出（既定動作）
+  すべて取れなかったときは main.py 側で起動拒否する。
+  config.py 時点では 1, 2 のみ解決し、3 は main.py で補完する
+  （config.py が outlook COM に依存しないため）。
 
 環境変数（埋め込みがない場合のみ参照）:
     TEAMTASK_WEBAPP_URL    : GAS WebApp デプロイ URL（必須）
     TEAMTASK_API_TOKEN     : EXE 認証トークン（必須）
 
-環境変数（常に参照）:
+環境変数（任意。Outlook 自動検出を上書きしたい場合のみ）:
     TEAMTASK_OUTLOOK_EMAIL : EXE が動作する PC の Outlook 既定アカウント
-                             メール（必須。outlook_email.txt でも可）
+                             メール（outlook_email.txt でも可）
 
 オプション環境変数（埋め込み有無に関わらず常に参照）:
     TEAMTASK_POLLING_INTERVAL : ポーリング間隔（秒）。既定 30
@@ -117,17 +120,13 @@ def validate() -> None:
     """
     必須設定の存在を検証する。
     いずれか未設定の場合はエラーメッセージを表示して sys.exit(1) する。
+    OUTLOOK_EMAIL は Outlook 自動検出のフォールバックがあるため main.py 側で検証する。
     """
     missing = []
     if not WEBAPP_URL:
         missing.append("TEAMTASK_WEBAPP_URL")
     if not EXE_API_TOKEN:
         missing.append("TEAMTASK_API_TOKEN")
-    if not OUTLOOK_EMAIL:
-        missing.append(
-            "TEAMTASK_OUTLOOK_EMAIL "
-            "(または EXE と同じフォルダの outlook_email.txt に 1 行記入)"
-        )
 
     if missing:
         print(

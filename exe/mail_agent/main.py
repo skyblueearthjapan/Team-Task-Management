@@ -31,7 +31,7 @@ try:
         EXE_API_TOKEN,
         HEARTBEAT_INTERVAL_SECONDS,
         HOSTNAME,
-        OUTLOOK_EMAIL,
+        OUTLOOK_EMAIL as OUTLOOK_EMAIL_OVERRIDE,
         POLL_INTERVAL_SECONDS,
         VERSION,
         validate,
@@ -46,7 +46,7 @@ except ImportError:
         EXE_API_TOKEN,
         HEARTBEAT_INTERVAL_SECONDS,
         HOSTNAME,
-        OUTLOOK_EMAIL,
+        OUTLOOK_EMAIL as OUTLOOK_EMAIL_OVERRIDE,
         POLL_INTERVAL_SECONDS,
         VERSION,
         validate,
@@ -59,6 +59,33 @@ except ImportError:
 
 # ─── グレースフルシャットダウン用フラグ ───────────────────────────
 _shutdown_requested = False
+
+
+# ─── 担当者ルーティング: Outlook メール解決 ───────────────────────
+
+def _resolve_outlook_email() -> str:
+    """
+    EXE が利用する Outlook 既定アカウントメールを解決する。
+    優先順位:
+      1. 環境変数 TEAMTASK_OUTLOOK_EMAIL（config 側で先に読み込み済み）
+      2. outlook_email.txt サイドカーファイル（同上）
+      3. Outlook COM から自動検出
+    上記すべてで取得できなかった場合は空文字を返す。
+    """
+    if OUTLOOK_EMAIL_OVERRIDE:
+        logger.info(
+            f"OUTLOOK_EMAIL: 環境変数/outlook_email.txt から取得 "
+            f"({OUTLOOK_EMAIL_OVERRIDE})"
+        )
+        return OUTLOOK_EMAIL_OVERRIDE
+    try:
+        detected = get_default_email_address()
+        if detected:
+            logger.info(f"OUTLOOK_EMAIL: Outlook 既定アカウントから自動検出 ({detected})")
+            return detected
+    except RuntimeError as exc:
+        logger.error(f"OUTLOOK_EMAIL: Outlook 自動検出に失敗: {exc}")
+    return ""
 
 
 def _handle_signal(signum, frame) -> None:  # noqa: ANN001
@@ -153,14 +180,14 @@ def process_item(item: dict) -> None:
 
 # ─── メインループ ─────────────────────────────────────────────────
 
-def main_loop() -> None:
+def main_loop(outlook_email: str) -> None:
     """
     30 秒ごとに MailQueue をポーリングし、60 秒ごとにハートビートを送信する。
     例外が発生してもループを継続する（クラッシュしない設計）。
     """
     logger.info(
         f"TeamTaskMail v{VERSION} 起動 hostname={HOSTNAME} "
-        f"outlookEmail={OUTLOOK_EMAIL}"
+        f"outlookEmail={outlook_email}"
     )
     last_heartbeat_at: float = 0.0
 
@@ -179,7 +206,7 @@ def main_loop() -> None:
             # ─ MailQueue ポーリング ────────────────────────────────
             # 担当者ルーティング (v2): outlookEmail を渡し、自分の Outlook
             # と一致するレコードのみ取得する。
-            item: Optional[dict] = pick_mail_item(HOSTNAME, OUTLOOK_EMAIL)
+            item: Optional[dict] = pick_mail_item(HOSTNAME, outlook_email)
 
             if item is not None:
                 process_item(item)
@@ -228,12 +255,24 @@ def main() -> None:
     # 必須環境変数の検証（未設定なら sys.exit）
     validate()
 
+    # 担当者ルーティング: Outlook メールを解決（env / sidecar / 自動検出）
+    outlook_email = _resolve_outlook_email()
+    if not outlook_email:
+        print(
+            "[TeamTaskMail] 起動エラー: Outlook メールアドレスを解決できませんでした。\n"
+            "  - Outlook の既定アカウントが設定されていること、\n"
+            "  - または環境変数 TEAMTASK_OUTLOOK_EMAIL を設定するか、\n"
+            "  - EXE と同じフォルダに outlook_email.txt を 1 行記入してください。",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
     # シグナルハンドラ登録（SIGTERM / SIGINT）
     signal.signal(signal.SIGTERM, _handle_signal)
     signal.signal(signal.SIGINT, _handle_signal)
 
     try:
-        main_loop()
+        main_loop(outlook_email)
     except KeyboardInterrupt:
         logger.info("KeyboardInterrupt を受信しました。終了します。")
         sys.exit(0)
