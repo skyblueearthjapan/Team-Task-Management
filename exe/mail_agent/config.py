@@ -8,9 +8,20 @@ config.py - TeamTaskMail 設定モジュール
 ビルド時に値が埋め込まれた EXE は、配布先 PC で環境変数を設定せずに
 そのまま実行できる。開発時に Python で直接動かす場合は環境変数を使う。
 
+担当者ルーティング (v2):
+  各 PC の Outlook アカウントメールを OUTLOOK_EMAIL として保持する。
+  解決順:
+    1. 環境変数 TEAMTASK_OUTLOOK_EMAIL
+    2. EXE と同じフォルダにある outlook_email.txt （1 行記入）
+  どちらも空のときは validate() で起動拒否する。
+
 環境変数（埋め込みがない場合のみ参照）:
-    TEAMTASK_WEBAPP_URL  : GAS WebApp デプロイ URL（必須）
-    TEAMTASK_API_TOKEN   : EXE 認証トークン（必須）
+    TEAMTASK_WEBAPP_URL    : GAS WebApp デプロイ URL（必須）
+    TEAMTASK_API_TOKEN     : EXE 認証トークン（必須）
+
+環境変数（常に参照）:
+    TEAMTASK_OUTLOOK_EMAIL : EXE が動作する PC の Outlook 既定アカウント
+                             メール（必須。outlook_email.txt でも可）
 
 オプション環境変数（埋め込み有無に関わらず常に参照）:
     TEAMTASK_POLLING_INTERVAL : ポーリング間隔（秒）。既定 30
@@ -44,6 +55,46 @@ EXE_API_TOKEN: str = _BAKED_API_TOKEN or os.environ.get(
     ""
 )
 
+
+def _resolve_exe_dir() -> str:
+    """
+    EXE（または開発時は python スクリプト）が置かれているフォルダを返す。
+    PyInstaller --onefile では sys.executable が EXE 自身のパスを指す。
+    """
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def _read_outlook_email_sidecar() -> str:
+    """
+    EXE と同じフォルダに置かれた outlook_email.txt から
+    Outlook アカウントメールを読み取る（1 行記入想定）。
+    ファイルが無い・空・読み取り失敗の場合は空文字を返す。
+    """
+    sidecar_path = os.path.join(_resolve_exe_dir(), "outlook_email.txt")
+    try:
+        if not os.path.isfile(sidecar_path):
+            return ""
+        with open(sidecar_path, "r", encoding="utf-8") as fh:
+            for line in fh:
+                stripped = line.strip()
+                # 空行・コメント (# で始まる) はスキップ
+                if not stripped or stripped.startswith("#"):
+                    continue
+                return stripped
+    except OSError:
+        pass
+    return ""
+
+
+# ─── 担当者ルーティング: Outlook アカウントメール ────────────────
+# 環境変数優先、無ければサイドカーファイル outlook_email.txt から読む。
+OUTLOOK_EMAIL: str = (
+    os.environ.get("TEAMTASK_OUTLOOK_EMAIL", "").strip()
+    or _read_outlook_email_sidecar()
+).lower()
+
 # ─── ポーリング間隔（秒） ──────────────────────────────────────────
 POLL_INTERVAL_SECONDS: int = int(
     os.environ.get("TEAMTASK_POLLING_INTERVAL", "30")
@@ -59,12 +110,12 @@ HOSTNAME: str = socket.gethostname()
 DEBUG: bool = os.environ.get("TEAMTASK_DEBUG", "0") == "1"
 
 # ─── EXE バージョン ────────────────────────────────────────────────
-VERSION: str = "1.0.0"
+VERSION: str = "1.1.0"
 
 
 def validate() -> None:
     """
-    必須環境変数の存在を検証する。
+    必須設定の存在を検証する。
     いずれか未設定の場合はエラーメッセージを表示して sys.exit(1) する。
     """
     missing = []
@@ -72,12 +123,17 @@ def validate() -> None:
         missing.append("TEAMTASK_WEBAPP_URL")
     if not EXE_API_TOKEN:
         missing.append("TEAMTASK_API_TOKEN")
+    if not OUTLOOK_EMAIL:
+        missing.append(
+            "TEAMTASK_OUTLOOK_EMAIL "
+            "(または EXE と同じフォルダの outlook_email.txt に 1 行記入)"
+        )
 
     if missing:
         print(
-            f"[TeamTaskMail] 起動エラー: 以下の環境変数が設定されていません。\n"
-            f"  {', '.join(missing)}\n"
-            f"環境変数を設定してから再起動してください。",
+            f"[TeamTaskMail] 起動エラー: 以下の設定が未設定です。\n"
+            f"  - " + "\n  - ".join(missing) + "\n"
+            f"設定を行ってから再起動してください。",
             file=sys.stderr,
         )
         sys.exit(1)

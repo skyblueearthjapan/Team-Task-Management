@@ -31,6 +31,7 @@ try:
         EXE_API_TOKEN,
         HEARTBEAT_INTERVAL_SECONDS,
         HOSTNAME,
+        OUTLOOK_EMAIL,
         POLL_INTERVAL_SECONDS,
         VERSION,
         validate,
@@ -45,6 +46,7 @@ except ImportError:
         EXE_API_TOKEN,
         HEARTBEAT_INTERVAL_SECONDS,
         HOSTNAME,
+        OUTLOOK_EMAIL,
         POLL_INTERVAL_SECONDS,
         VERSION,
         validate,
@@ -156,7 +158,10 @@ def main_loop() -> None:
     30 秒ごとに MailQueue をポーリングし、60 秒ごとにハートビートを送信する。
     例外が発生してもループを継続する（クラッシュしない設計）。
     """
-    logger.info(f"TeamTaskMail v{VERSION} 起動 hostname={HOSTNAME}")
+    logger.info(
+        f"TeamTaskMail v{VERSION} 起動 hostname={HOSTNAME} "
+        f"outlookEmail={OUTLOOK_EMAIL}"
+    )
     last_heartbeat_at: float = 0.0
 
     while not _shutdown_requested:
@@ -172,7 +177,9 @@ def main_loop() -> None:
                 last_heartbeat_at = loop_start
 
             # ─ MailQueue ポーリング ────────────────────────────────
-            item: Optional[dict] = pick_mail_item(HOSTNAME)
+            # 担当者ルーティング (v2): outlookEmail を渡し、自分の Outlook
+            # と一致するレコードのみ取得する。
+            item: Optional[dict] = pick_mail_item(HOSTNAME, OUTLOOK_EMAIL)
 
             if item is not None:
                 process_item(item)

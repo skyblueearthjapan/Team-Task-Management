@@ -17,7 +17,7 @@ REM ============================================================
 
 setlocal
 
-set VERSION=1.0.0
+set VERSION=1.1.0
 set EXE_NAME=TeamTaskMail
 set ENTRY=agent_entry.py
 set DIST_DIR=dist\v%VERSION%
@@ -121,11 +121,22 @@ echo.
 echo Distribution (no env vars needed on target PCs):
 echo   1. Copy %DIST_DIR%\%EXE_NAME%.exe to a shared folder
 echo   2. Each staff copies it to their local PC
-echo   3. Double-click to run (use Task Scheduler for auto-start)
+echo   3. Each staff creates outlook_email.txt next to the EXE
+echo      and writes their Outlook account email on a single line.
+echo      Example: yamada@lineworks-local.info
+echo   4. Double-click the EXE to run (use Task Scheduler for auto-start)
 echo.
 echo Security note:
 echo   The API token is embedded in this EXE.
 echo   Limit distribution to the engineering department only.
 echo   If the token is rotated, rebuild and redistribute.
+echo.
+echo Routing note (v1.1.0):
+echo   This build requires outlook_email.txt next to the EXE
+echo   (or TEAMTASK_OUTLOOK_EMAIL env var).
+echo   Without it, the agent will refuse to start.
+echo   The agent picks only MailQueue rows where targetStaffEmail
+echo   matches the configured Outlook email, so the draft is created
+echo   on the right person's PC.
 
 endlocal

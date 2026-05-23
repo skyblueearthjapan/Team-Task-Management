@@ -17,7 +17,7 @@ from typing import Optional
 
 import requests
 
-from .config import EXE_API_TOKEN, HOSTNAME, WEBAPP_URL
+from .config import EXE_API_TOKEN, HOSTNAME, OUTLOOK_EMAIL, WEBAPP_URL
 from .logger import logger
 
 # ─── 定数 ─────────────────────────────────────────────────────────
@@ -96,15 +96,27 @@ def _post(payload: dict) -> Optional[dict]:
 
 # ─── 公開 API ─────────────────────────────────────────────────────
 
-def pick_mail_item(host: str = HOSTNAME) -> Optional[dict]:
+def pick_mail_item(
+    host: str = HOSTNAME,
+    outlook_email: str = OUTLOOK_EMAIL,
+) -> Optional[dict]:
     """
     GAS doPost に action='pickMailItem' を POST し、
     pending な MailQueue レコードを 1 件取得する（atomic CAS）。
 
-    :param host: EXE 識別子として使用するホスト名
-    :returns: MailQueue レコード dict、または None（pending なし or 失敗）
+    担当者ルーティング (v2):
+      outlookEmail を送ると、サーバは targetStaffEmail と照合して
+      一致する pending のみ返す。未送付は常に None が返る。
+
+    :param host:          EXE 識別子として使用するホスト名
+    :param outlook_email: 自 PC の Outlook 既定アカウントメール
+    :returns: MailQueue レコード dict、または None（該当 pending なし or 失敗）
     """
-    result = _post({"action": "pickMailItem", "hostname": host})
+    result = _post({
+        "action":       "pickMailItem",
+        "hostname":     host,
+        "outlookEmail": outlook_email,
+    })
 
     # GAS は pending なしのとき null（JSON null）を返す → Python では None
     if result is None:
