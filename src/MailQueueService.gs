@@ -321,13 +321,27 @@ function previewMailBody(params) {
  * EXE が pending 状態の最古レコード 1 件を取得し picked に遷移させる。
  * LockService.getScriptLock() によりスクリプトレベルで排他制御する（重複防止の核心）。
  *
+ * 担当者ルーティング (仕様 v2):
+ *   各 EXE は自分の Outlook アカウントメールアドレスを outlookEmail として送る。
+ *   サーバは targetStaffEmail と outlookEmail を照合し、一致するレコードだけを返す。
+ *   これによりメールの送信者本人の PC（= Outlook アカウント）にのみ下書きが作成される。
+ *   outlookEmail 未指定（旧 EXE）は null を返してピックさせない。
+ *
  * picked 確定後、targetStaffEmail と Staff マスタ最新 email を再照合する（仕様 §7.4.2 ③）。
  * 不一致の場合は status='failed', errorMessage='email_mismatch' に更新し管理者通知する。
  *
- * @param {string} exeId - EXE の識別子（PC 名 等）。doPost からは payload.hostname / args.hostname / args.exeId の順で解決される
- * @returns {Object|null} picked レコード、または pending なし時は null（仕様 §7.4.4）
+ * @param {string} exeId        - EXE の識別子（PC 名 等）
+ * @param {string} outlookEmail - EXE が動作する PC の Outlook アカウントメールアドレス
+ * @returns {Object|null} picked レコード、または該当 pending なし時は null
  */
-function pickMailItem(exeId) {
+function pickMailItem(exeId, outlookEmail) {
+  // 担当者ルーティング: outlookEmail を必須化。未指定は何もピックしない。
+  var normalizedExeEmail = sanitizeEmail_(outlookEmail || '').toLowerCase();
+  if (!normalizedExeEmail) {
+    Logger.log('[pickMailItem] outlookEmail not provided. Refusing pick. exeId=' + exeId);
+    return null;
+  }
+
   const lock = LockService.getScriptLock();
   lock.waitLock(15000); // 15 秒待機。取得できなければ例外をスロー
 
@@ -338,13 +352,17 @@ function pickMailItem(exeId) {
 
     const data      = sheet.getDataRange().getValues();
     const headers   = data[0];
-    const statusIdx   = headers.indexOf('status');
-    const pickedByIdx = headers.indexOf('pickedBy');
-    const pickedAtIdx = headers.indexOf('pickedAt');
+    const statusIdx       = headers.indexOf('status');
+    const pickedByIdx     = headers.indexOf('pickedBy');
+    const pickedAtIdx     = headers.indexOf('pickedAt');
+    const targetEmailIdx  = headers.indexOf('targetStaffEmail');
 
     // ヘッダ行（i=0）をスキップして pending 最古レコードを探す
     for (let i = 1; i < data.length; i++) {
       if (data[i][statusIdx] !== 'pending') continue;
+      // 担当者ルーティング: targetStaffEmail と outlookEmail を照合
+      const recEmail = sanitizeEmail_(data[i][targetEmailIdx] || '').toLowerCase();
+      if (recEmail !== normalizedExeEmail) continue;
 
       // CAS: LockService 配下で pending を確認した直後に picked へ書き込む
       sheet.getRange(i + 1, statusIdx   + 1).setValue('picked');

@@ -86,13 +86,16 @@ function include(filename) {
  *
  * リクエスト形式:
  *   推奨（フラット構造）:
- *     { action: 'pickMailItem',    token: '...', hostname: 'PC01' }
+ *     { action: 'pickMailItem',    token: '...', hostname: 'PC01', outlookEmail: 'yamada@xxx' }
  *     { action: 'completeMailItem',token: '...', id: 'mq_xxx', status: 'sent', errorMessage: '' }
  *     { action: 'heartbeat',       token: '...', hostname: 'PC01' }
  *   互換（args ラッパー）:
- *     { action: 'pickMailItem',    token: '...', args: { hostname: 'PC01' } }
+ *     { action: 'pickMailItem',    token: '...', args: { hostname: 'PC01', outlookEmail: 'yamada@xxx' } }
  *     { action: 'completeMailItem',token: '...', args: { id: 'mq_xxx', result: { status: 'sent' } } }
  *     { action: 'heartbeat',       token: '...', args: { hostname: 'PC01' } }
+ *
+ * 担当者ルーティング (v2): pickMailItem は outlookEmail（PC の Outlook アカウント
+ * メールアドレス）が必須。未指定の旧 EXE は null が返り、何もピックできない。
  *
  * @param {Object} e - GAS の doPost イベントオブジェクト
  * @returns {GoogleAppsScript.Content.TextOutput} JSON レスポンス
@@ -115,7 +118,10 @@ function doPost(e) {
 
     switch (action) {
       case 'pickMailItem':
-        return jsonResponse_(pickMailItem(payload.hostname || args.hostname || args.exeId));
+        return jsonResponse_(pickMailItem(
+          payload.hostname     || args.hostname     || args.exeId,
+          payload.outlookEmail || args.outlookEmail || ''
+        ));
 
       case 'completeMailItem': {
         // フラット payload を優先しつつ、args ラッパー互換のため args.result も参照する。
