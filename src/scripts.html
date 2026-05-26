@@ -3085,11 +3085,17 @@
       if (!active.length) { toast('追加対象がありません', 'warn'); return; }
       if (!Store.reports[s.id]) Store.reports[s.id] = [];
 
+      // FIX: section に応じて reportDate を決定。
+      // カードの本日/前日振り分けは reportDate ベースなので、
+      // prev に追加するなら Store.prevWorkingDate を使わないと本日カードに出てしまう。
+      var recordDate = (section === 'today')
+        ? Store.today
+        : (Store.prevWorkingDate || Store.today);
+
       active.forEach(function (e) {
-        var reportDate = e.periodStart ? toYMD(parseDate(e.periodStart)) : Store.today;
         var record = {
           staffId:      s.id,
-          reportDate:   Store.today,
+          reportDate:   recordDate,
           section:      section,
           seq:          _genRecordId(),
           kobanCode:    e.kobanCode    || '',
@@ -3097,11 +3103,11 @@
           detail:       e.detail || e.workTypeName || '',
           duration:     e.duration     || '',
           continued:    false,
-          periodStart:  e.periodStart  || Store.today,
-          periodEnd:    e.periodEnd    || Store.today,
+          periodStart:  e.periodStart  || recordDate,
+          periodEnd:    e.periodEnd    || recordDate,
           workTypeName: e.workTypeName || '',
           note:         e.detail || e.workTypeName || '',
-          dateRange:    (e.periodStart ? String(e.periodStart).slice(5).replace('-', '/') : Store.today.slice(5).replace('-', '/'))
+          dateRange:    (e.periodStart ? String(e.periodStart).slice(5).replace('-', '/') : recordDate.slice(5).replace('-', '/'))
         };
         Store.reports[s.id].push(record);
 
