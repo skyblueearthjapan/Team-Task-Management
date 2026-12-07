@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 
@@ -29,6 +30,27 @@ namespace TeamTask
                 FromEmail = Json.Str(o, "fromEmail") ?? string.Empty,
             };
             return string.IsNullOrEmpty(job.Id) ? null : job;
+        }
+
+        /// <summary>
+        /// Index (1-based) of the first recipient that is not one plain address (exactly one '@', no ; , &lt; &gt; or
+        /// blanks), or 0 when all are fine. One entry must never turn into several recipients in Outlook.
+        /// </summary>
+        public static int FirstBadRecipient(IList<string> to)
+        {
+            for (var i = 0; i < to.Count; i++)
+            {
+                var a = to[i];
+                if (string.IsNullOrEmpty(a)) return i + 1;
+                var at = 0;
+                foreach (var ch in a)
+                {
+                    if (ch == '@') at++;
+                    else if (ch == ';' || ch == ',' || ch == '<' || ch == '>' || char.IsWhiteSpace(ch) || char.IsControl(ch)) return i + 1;
+                }
+                if (at != 1 || a[0] == '@' || a[a.Length - 1] == '@') return i + 1;
+            }
+            return 0;
         }
     }
 
@@ -87,7 +109,8 @@ namespace TeamTask
 
         /// <summary>
         /// Makes the draft or sends the mail. <paramref name="beforeCommit"/> runs on the STA thread right before
-        /// Save()/Send() so the caller can persist CALLING first. Exceptions after that point mean "uncertain" for send.
+        /// Save()/Send() so the caller can persist CALLING first. Never throws: any failure before that point is
+        /// "failed" (nothing was saved or sent); any failure once Save()/Send() may have started is "uncertain".
         /// </summary>
         public async Task<MailOutcome> ProcessAsync(MailJob job, Action beforeCommit)
         {
@@ -108,8 +131,16 @@ namespace TeamTask
                             return new MailOutcome { Status = "failed", Error = "Outlook に " + job.FromEmail + " のアカウントがありません" };
                         }
                         dynamic item = ctx.Track(app.CreateItem(OlMailItem));
-                        item.SendUsingAccount = account;
-                        item.To = string.Join("; ", job.To);
+                        if (!SetSendUsingAccount(ctx, item, account, job.FromEmail))
+                        {
+                            return new MailOutcome { Status = "failed", Error = "送信アカウントを設定できませんでした" };
+                        }
+                        dynamic recipients = ctx.Track(item.Recipients);
+                        foreach (var address in job.To) ctx.Track(recipients.Add(address));
+                        if (!(bool)recipients.ResolveAll())
+                        {
+                            return new MailOutcome { Status = "failed", Error = "Outlook で宛先を確かめられませんでした" };
+                        }
                         item.Subject = job.Subject;
                         item.BodyFormat = OlFormatPlain;
                         item.Body = job.Body;
@@ -118,7 +149,8 @@ namespace TeamTask
                         {
                             // After a time-out the caller has already reported; a late thread must not send.
                             if (abandoned) throw new OutlookTimeoutException("abandoned before commit");
-                            beforeCommit();
+                            try { beforeCommit(); }
+                            catch (Exception ex) { throw new JournalWriteException(ex); }
                             committing = true;
                         }
                         if (job.Mode == "send")
@@ -131,9 +163,7 @@ namespace TeamTask
                     }
                 }, CallTimeout).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is COMException || ex is InvalidComObjectException || ex is OutlookTimeoutException
-                                       || ex is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException || ex is InvalidCastException
-                                       || ex is ArgumentException || ex is UnauthorizedAccessException)
+            catch (Exception ex)
             {
                 bool wasCommitting;
                 lock (gate)
@@ -142,12 +172,68 @@ namespace TeamTask
                     wasCommitting = committing;
                 }
                 Log.Error("Outlook job " + job.Id + " (" + job.Mode + ") failed; committing=" + wasCommitting, ex);
-                if (wasCommitting && job.Mode == "send")
+                if (wasCommitting)
                 {
-                    return new MailOutcome { Status = "uncertain", Error = "送信の途中で Outlook から応答がありませんでした。Outlook の送信済みを確かめてください" };
+                    return new MailOutcome
+                    {
+                        Status = "uncertain",
+                        Error = job.Mode == "send"
+                            ? "送信の途中で Outlook から応答がありませんでした。Outlook の送信済みを確かめてください"
+                            : "下書きの保存の途中で Outlook から応答がありませんでした。Outlook の下書きを確かめてください",
+                    };
+                }
+                if (ex is JournalWriteException)
+                {
+                    return new MailOutcome { Status = "failed", Error = "PC に記録を書けなかったため、メールを作りませんでした" };
                 }
                 return new MailOutcome { Status = "failed", Error = "Outlook でメールを作れませんでした（" + ex.Message + "）" };
             }
+        }
+
+        /// <summary>
+        /// Sets the sending account and reads it back. Late binding sometimes leaves the old account in place, so a
+        /// second try uses IDispatch PROPERTYPUTREF. Returns false when the item still does not use <paramref name="email"/>.
+        /// </summary>
+        private static bool SetSendUsingAccount(ComScope ctx, dynamic item, object account, string email)
+        {
+            try { item.SendUsingAccount = (dynamic)account; }
+            catch (Exception ex) when (ex is COMException || ex is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException || ex is ArgumentException)
+            {
+                Log.Warn("SendUsingAccount (dynamic) failed: " + ex.GetType().Name);
+            }
+            if (UsesAccount(ctx, item, email)) return true;
+
+            try
+            {
+                object target = item;
+                target.GetType().InvokeMember("SendUsingAccount", BindingFlags.PutRefDispProperty, null, target, new[] { account });
+            }
+            catch (Exception ex) when (ex is COMException || ex is TargetInvocationException || ex is MissingMethodException || ex is ArgumentException)
+            {
+                Log.Warn("SendUsingAccount (PutRefDispProperty) failed: " + ex.GetType().Name);
+            }
+            return UsesAccount(ctx, item, email);
+        }
+
+        private static bool UsesAccount(ComScope ctx, dynamic item, string email)
+        {
+            try
+            {
+                dynamic current = ctx.Track(item.SendUsingAccount);
+                if (current == null) return false;
+                string smtp = SafeString(() => (string)current.SmtpAddress);
+                return string.Equals(smtp.Trim(), email.Trim(), StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception ex) when (ex is COMException || ex is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>The CALLING record could not be written, so Save()/Send() was not called.</summary>
+        private sealed class JournalWriteException : Exception
+        {
+            public JournalWriteException(Exception inner) : base("journal write failed", inner) { }
         }
 
         /// <summary>Brings Outlook's main window to the front (starts Outlook when closed).</summary>

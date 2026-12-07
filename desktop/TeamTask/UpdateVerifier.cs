@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -89,6 +90,108 @@ namespace TeamTask
             if (!IsSignatureTrusted(candidateExe)) { reason = "signature is not valid or not trusted"; return false; }
             reason = null;
             return true;
+        }
+
+        /// <summary>The only files a package may hold (all at the top level, all required).</summary>
+        public static readonly string[] PackageFiles =
+        {
+            "TeamTask.exe",
+            "TeamTask.exe.config",
+            "Microsoft.Web.WebView2.Core.dll",
+            "Microsoft.Web.WebView2.WinForms.dll",
+            "WebView2Loader.dll",
+        };
+
+        private static readonly string[] MicrosoftFiles =
+        {
+            "Microsoft.Web.WebView2.Core.dll",
+            "Microsoft.Web.WebView2.WinForms.dll",
+            "WebView2Loader.dll",
+        };
+
+        /// <summary>Subject of the Authenticode signer certificate, or null when the file is not signed.</summary>
+        public static string SignerSubject(string path)
+        {
+            try
+            {
+                using (var cert = new X509Certificate2(X509Certificate.CreateFromSignedFile(path)))
+                {
+                    return cert.Subject;
+                }
+            }
+            catch (CryptographicException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>True when one RDN of the subject is exactly O=Microsoft Corporation.</summary>
+        public static bool IsMicrosoftSubject(string subject)
+        {
+            if (string.IsNullOrEmpty(subject)) return false;
+            string[] lines;
+            try { lines = new X500DistinguishedName(subject).Format(true).Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries); }
+            catch (CryptographicException) { return false; }
+            foreach (var rdn in lines)
+            {
+                if (string.Equals(rdn.Trim(), "O=Microsoft Corporation", StringComparison.Ordinal)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// The new exe's FileVersion must be exactly the version the server announced, and newer than the running one
+        /// (no downgrade).
+        /// </summary>
+        public static bool IsExpectedVersion(string fileVersion, string latestVersion, Version current, out string reason)
+        {
+            if (string.IsNullOrWhiteSpace(fileVersion) || !Version.TryParse(fileVersion.Trim(), out var file)) { reason = "new exe has no file version"; return false; }
+            if (string.IsNullOrWhiteSpace(latestVersion) || !Version.TryParse(latestVersion.Trim(), out var latest)) { reason = "bad latestVersion"; return false; }
+            if (Normalize(file) != Normalize(latest)) { reason = "new exe version " + file + " is not " + latest; return false; }
+            if (!(Normalize(file) > Normalize(current))) { reason = "new exe version " + file + " is not newer than " + current; return false; }
+            reason = null;
+            return true;
+        }
+
+        /// <summary>
+        /// Checks every file of an extracted package before it replaces the app: exactly the expected file names and
+        /// nothing else; TeamTask.exe.config byte-identical to the one built with this exe; the WebView2 files signed
+        /// by Microsoft; TeamTask.exe signed by the same certificate as <paramref name="currentExe"/> and carrying
+        /// exactly <paramref name="latestVersion"/>, newer than <paramref name="currentVersion"/>.
+        /// </summary>
+        public static bool VerifyPackage(string dir, string currentExe, string latestVersion, Version currentVersion, out string reason)
+        {
+            var root = Path.GetFullPath(dir).TrimEnd('\\');
+            if (Directory.GetDirectories(root).Length > 0) { reason = "unexpected folder in the package"; return false; }
+            var found = Directory.GetFiles(root);
+            foreach (var f in found)
+            {
+                if (Array.IndexOf(PackageFiles, Path.GetFileName(f)) < 0) { reason = "unexpected file " + Path.GetFileName(f); return false; }
+            }
+            foreach (var name in PackageFiles)
+            {
+                if (!File.Exists(Path.Combine(root, name))) { reason = "missing " + name; return false; }
+            }
+            if (found.Length != PackageFiles.Length) { reason = "unexpected files in the package"; return false; }
+
+            if (!string.Equals(Sha256Hex(Path.Combine(root, "TeamTask.exe.config")), BuildInfo.ConfigSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                reason = "TeamTask.exe.config differs from the built one";
+                return false;
+            }
+
+            foreach (var name in MicrosoftFiles)
+            {
+                var path = Path.Combine(root, name);
+                var subject = SignerSubject(path);
+                if (subject == null) { reason = name + " is not signed"; return false; }
+                if (!IsMicrosoftSubject(subject)) { reason = name + " is not signed by Microsoft"; return false; }
+                if (!IsSignatureTrusted(path)) { reason = name + " signature is not valid or not trusted"; return false; }
+            }
+
+            var exe = Path.Combine(root, "TeamTask.exe");
+            if (!IsSameSignerAndTrusted(exe, currentExe, out reason)) return false;
+            return IsExpectedVersion(FileVersionInfo.GetVersionInfo(exe).FileVersion, latestVersion, currentVersion, out reason);
         }
 
         /// <summary>Extracts a zip to <paramref name="targetDir"/>, refusing entries that would land outside it.</summary>

@@ -9,8 +9,9 @@ namespace TeamTask
 {
     /// <summary>
     /// Self-update from the heartbeat answer (spec section 5): download the zip, check its SHA-256, extract it to
-    /// InstallRoot\app-new-{version}, check that the new exe is signed by the same certificate as the running one,
-    /// then a small cmd swaps the folders after this process exits and starts the new version.
+    /// InstallRoot\app-new-{version}, check every file (UpdateVerifier.VerifyPackage: allow-listed names, the exe signed
+    /// by the same certificate as the running one with the announced newer version, Microsoft-signed DLLs, the built
+    /// config), then a small cmd swaps the folders after this process exits and starts the new version.
     /// </summary>
     public sealed class Updater
     {
@@ -59,12 +60,10 @@ namespace TeamTask
                 UpdateVerifier.SafeExtract(zip, staged);
                 File.Delete(zip);
 
-                var newExe = Path.Combine(staged, "TeamTask.exe");
-                if (!File.Exists(newExe)) throw new InvalidDataException("TeamTask.exe is missing in the zip.");
-                if (!UpdateVerifier.IsSameSignerAndTrusted(newExe, AppPaths.ExePath, out var reason))
+                if (!UpdateVerifier.VerifyPackage(staged, AppPaths.ExePath, version, AppPaths.CurrentVersion, out var reason))
                 {
                     Directory.Delete(staged, true);
-                    throw new InvalidDataException("Signature check failed: " + reason);
+                    throw new InvalidDataException("Package check failed: " + reason);
                 }
 
                 Log.Info("Update " + version + " is ready; the app restarts.");

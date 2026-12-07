@@ -39,4 +39,24 @@
     <EmbeddedResource Include="app.ico" LogicalName="TeamTask.app.ico" />
   </ItemGroup>
 
+  <!--
+    Embeds the SHA-256 of the TeamTask.exe.config that this build copies next to the exe (after binding redirects),
+    so the self-update can refuse a package whose config was changed (the config is not Authenticode-signed).
+  -->
+  <Target Name="EmbedConfigHash" BeforeTargets="CoreCompile" DependsOnTargets="ResolveReferences">
+    <Error Condition="'@(AppConfigWithTargetPath)' == ''" Text="No app config to hash." />
+    <GetFileHash Files="@(AppConfigWithTargetPath)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Hash" PropertyName="_TeamTaskConfigSha256" />
+    </GetFileHash>
+    <PropertyGroup>
+      <_TeamTaskBuildInfo>$(IntermediateOutputPath)BuildInfo.g.cs</_TeamTaskBuildInfo>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_TeamTaskBuildInfo)" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Lines="namespace TeamTask { public static class BuildInfo { public const string ConfigSha256 = &quot;$(_TeamTaskConfigSha256.ToLowerInvariant())&quot;%3B } }" />
+    <ItemGroup>
+      <Compile Include="$(_TeamTaskBuildInfo)" />
+      <FileWrites Include="$(_TeamTaskBuildInfo)" />
+    </ItemGroup>
+  </Target>
+
 </Project>

@@ -33,6 +33,14 @@ namespace TeamTask.Tests
                 Run("update: unsigned files are refused", UnsignedRefused);
                 Run("update: zip entries outside the target are refused", ZipSlipRefused);
                 Run("update: signed exe is accepted against itself, a tampered copy is refused", SignedExe);
+                Run("update: exe version must equal latestVersion and be newer (no downgrade)", ExpectedVersion);
+                Run("update: Microsoft signer subject is matched exactly", MicrosoftSubject);
+                Run("update: package with an unexpected file, folder or missing file is refused", PackageFileList);
+                Run("update: package with a changed config is refused", PackageConfigChanged);
+                Run("update: package with an unsigned DLL is refused", PackageUnsignedDll);
+                Run("update: package with a DLL or exe from the wrong signer is refused", PackageWrongSigner);
+                Run("update: signed package is accepted, a downgrade or other version is refused", PackageSignedDowngrade);
+                Run("mail: recipients must be one plain address each", Recipients);
                 Run("registration code rules", RegistrationCodes);
             }
             finally
@@ -242,6 +250,131 @@ namespace TeamTask.Tests
             File.WriteAllBytes(tampered, bytes);
             True(!UpdateVerifier.IsSameSignerAndTrusted(tampered, signed, out reason), "tampered copy refused");
             Console.WriteLine("      tampered copy reason: " + reason);
+        }
+
+        private static void ExpectedVersion()
+        {
+            var cur = new Version(1, 0, 1);
+            True(UpdateVerifier.IsExpectedVersion("1.0.2.0", "1.0.2", cur, out var reason), "same as latest and newer: " + reason);
+            True(!UpdateVerifier.IsExpectedVersion("1.0.3.0", "1.0.2", cur, out reason), "exe is not the announced version");
+            True(!UpdateVerifier.IsExpectedVersion("1.0.0.0", "1.0.0", cur, out reason), "downgrade refused");
+            True(reason.Contains("not newer"), "downgrade reason: " + reason);
+            True(!UpdateVerifier.IsExpectedVersion("1.0.1.0", "1.0.1", cur, out reason), "same version refused");
+            True(!UpdateVerifier.IsExpectedVersion(null, "1.0.2", cur, out reason), "no file version");
+            True(!UpdateVerifier.IsExpectedVersion("1.0.2.0", "x", cur, out reason), "bad latest");
+        }
+
+        private static void MicrosoftSubject()
+        {
+            True(UpdateVerifier.IsMicrosoftSubject("CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"), "real subject");
+            True(!UpdateVerifier.IsMicrosoftSubject("CN=Evil, O=Microsoft Corporation Evil, C=US"), "longer O");
+            True(!UpdateVerifier.IsMicrosoftSubject("CN=O=Microsoft Corporation, O=Evil"), "inside another RDN");
+            True(!UpdateVerifier.IsMicrosoftSubject("CN=LINEWORKS File Transfer (Internal), O=Contoso, C=JP"), "other O");
+            True(!UpdateVerifier.IsMicrosoftSubject(null), "null");
+        }
+
+        private static string BinDir => AppDomain.CurrentDomain.BaseDirectory;
+
+        /// <summary>A package folder holding the real config and Microsoft DLLs from the build output, plus <paramref name="exe"/>.</summary>
+        private static string NewPackage(string exe)
+        {
+            var dir = Path.Combine(_tmp, "pkg-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            foreach (var name in UpdateVerifier.PackageFiles)
+            {
+                if (name == "TeamTask.exe") continue;
+                File.Copy(Path.Combine(BinDir, name), Path.Combine(dir, name));
+            }
+            if (exe != null) File.Copy(exe, Path.Combine(dir, "TeamTask.exe"));
+            else File.WriteAllBytes(Path.Combine(dir, "TeamTask.exe"), new byte[] { 0x4D, 0x5A, 1, 2, 3 });
+            return dir;
+        }
+
+        private static void Refused(string dir, string currentExe, string latest, Version current, string reasonPart)
+        {
+            True(!UpdateVerifier.VerifyPackage(dir, currentExe, latest, current, out var reason), "refused (" + reasonPart + ")");
+            True(reason != null && reason.Contains(reasonPart), "reason <" + reason + "> contains <" + reasonPart + ">");
+        }
+
+        private static void PackageFileList()
+        {
+            var cur = Path.Combine(BinDir, "TeamTask.exe");
+            var dir = NewPackage(null);
+            File.WriteAllText(Path.Combine(dir, "evil.dll"), "x");
+            Refused(dir, cur, "9.0.0", new Version(1, 0, 0), "unexpected file evil.dll");
+
+            dir = NewPackage(null);
+            Directory.CreateDirectory(Path.Combine(dir, "runtimes"));
+            Refused(dir, cur, "9.0.0", new Version(1, 0, 0), "unexpected folder");
+
+            dir = NewPackage(null);
+            File.Delete(Path.Combine(dir, "WebView2Loader.dll"));
+            Refused(dir, cur, "9.0.0", new Version(1, 0, 0), "missing WebView2Loader.dll");
+        }
+
+        private static void PackageConfigChanged()
+        {
+            Eq(BuildInfo.ConfigSha256, UpdateVerifier.Sha256Hex(Path.Combine(BinDir, "TeamTask.exe.config")), "built config matches the embedded hash");
+            var dir = NewPackage(null);
+            File.AppendAllText(Path.Combine(dir, "TeamTask.exe.config"), "<!-- x -->");
+            Refused(dir, Path.Combine(BinDir, "TeamTask.exe"), "9.0.0", new Version(1, 0, 0), "TeamTask.exe.config differs");
+        }
+
+        private static void PackageUnsignedDll()
+        {
+            var dir = NewPackage(null);
+            File.WriteAllBytes(Path.Combine(dir, "Microsoft.Web.WebView2.WinForms.dll"), new byte[] { 0x4D, 0x5A, 1, 2, 3 });
+            Refused(dir, Path.Combine(BinDir, "TeamTask.exe"), "9.0.0", new Version(1, 0, 0), "Microsoft.Web.WebView2.WinForms.dll is not signed");
+
+            // A real Microsoft DLL with one byte changed: the signer is still Microsoft but the signature is broken.
+            dir = NewPackage(null);
+            var path = Path.Combine(dir, "WebView2Loader.dll");
+            var bytes = File.ReadAllBytes(path);
+            bytes[bytes.Length / 3] ^= 0xFF;
+            File.WriteAllBytes(path, bytes);
+            Refused(dir, Path.Combine(BinDir, "TeamTask.exe"), "9.0.0", new Version(1, 0, 0), "WebView2Loader.dll signature is not valid");
+        }
+
+        private static void PackageWrongSigner()
+        {
+            // An exe signed by Microsoft (a WebView2 DLL renamed) is not signed by our certificate.
+            var signed = Environment.GetEnvironmentVariable("TEAMTASK_SIGNED_EXE");
+            if (string.IsNullOrEmpty(signed) || !File.Exists(signed)) throw new SkipException("TEAMTASK_SIGNED_EXE not set");
+            var dir = NewPackage(Path.Combine(BinDir, "Microsoft.Web.WebView2.Core.dll"));
+            Refused(dir, signed, "9.0.0", new Version(1, 0, 0), "signer differs");
+
+            // A DLL signed by us (trusted, but not Microsoft) in the place of a Microsoft DLL.
+            dir = NewPackage(signed);
+            File.Copy(signed, Path.Combine(dir, "Microsoft.Web.WebView2.Core.dll"), true);
+            Refused(dir, signed, "9.0.0", new Version(1, 0, 0), "Microsoft.Web.WebView2.Core.dll is not signed by Microsoft");
+        }
+
+        private static void PackageSignedDowngrade()
+        {
+            var signed = Environment.GetEnvironmentVariable("TEAMTASK_SIGNED_EXE");
+            if (string.IsNullOrEmpty(signed) || !File.Exists(signed)) throw new SkipException("TEAMTASK_SIGNED_EXE not set");
+            var v = Version.Parse(System.Diagnostics.FileVersionInfo.GetVersionInfo(signed).FileVersion);
+            var latest = v.Major + "." + v.Minor + "." + v.Build;
+            var older = new Version(0, 0, 1);
+            var dir = NewPackage(signed);
+            True(UpdateVerifier.VerifyPackage(dir, signed, latest, older, out var reason), "valid package accepted: " + reason);
+            Refused(dir, signed, latest, new Version(v.Major, v.Minor, v.Build + 1), "not newer");
+            Refused(dir, signed, latest, v, "not newer");
+            Refused(dir, signed, v.Major + "." + v.Minor + "." + (v.Build + 1), older, "is not");
+        }
+
+        private static void Recipients()
+        {
+            Eq(0, MailJob.FirstBadRecipient(new List<string> { "a@example.com", "b.c+d@sub.example.co.jp" }), "plain addresses");
+            Eq(1, MailJob.FirstBadRecipient(new List<string> { "a@example.com; b@example.com" }), "semicolon");
+            Eq(2, MailJob.FirstBadRecipient(new List<string> { "a@example.com", "a@example.com,b@example.com" }), "comma");
+            Eq(1, MailJob.FirstBadRecipient(new List<string> { "Name <a@example.com>" }), "angle brackets and blank");
+            Eq(1, MailJob.FirstBadRecipient(new List<string> { "a @example.com" }), "blank");
+            Eq(1, MailJob.FirstBadRecipient(new List<string> { "a@example.com\t" }), "tab");
+            Eq(1, MailJob.FirstBadRecipient(new List<string> { "example.com" }), "no @");
+            Eq(1, MailJob.FirstBadRecipient(new List<string> { "a@b@example.com" }), "two @");
+            Eq(1, MailJob.FirstBadRecipient(new List<string> { "" }), "empty");
+            Eq(1, MailJob.FirstBadRecipient(new List<string> { "@example.com" }), "nothing before @");
         }
 
         private static void RegistrationCodes()
