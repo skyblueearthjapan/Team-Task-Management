@@ -69,6 +69,36 @@
     return v.split(/\s+/)[0];
   }
 
+  /* 工番の検索用にそろえる: 全角・半角の英数とカナを NFKC でそろえ、大文字にし、空白とダッシュ類を取る */
+  function kobanKey(raw) {
+    var v = String(raw == null ? '' : raw);
+    try { v = v.normalize('NFKC'); } catch (e) { /* 古い環境は下の置き換えだけ */ }
+    return v.replace(/[Ａ-Ｚａ-ｚ０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
+      .replace(/[\s\u3000]/g, '').replace(/[-ー－―‐‑–—−]/g, '').toUpperCase();
+  }
+  /* 工番の候補: 数字だけ・一部だけ・全角でも当たる。工番の頭が合うもの → 工番に含むもの → 客先・品名に含むもの の順 */
+  function kobanMatches(raw, limit) {
+    var q = kobanKey(raw);
+    if (!q) return [];
+    var a = [], b = [], c = [];
+    S.masters.koban.forEach(function (k) {
+      if (!k._key) { k._key = kobanKey(k.code); k._text = kobanKey((k.customer || '') + (k.product || '')); }
+      var i = k._key.indexOf(q);
+      if (i === 0) a.push(k);
+      else if (i > 0) b.push(k);
+      else if (k._text.indexOf(q) >= 0) c.push(k);
+    });
+    return a.concat(b, c).slice(0, limit || 1e9);
+  }
+  /* 入れた文字を工番に決める: マスタにそのままあればそれ、工番の一部として 1 件だけ当たればその工番 */
+  function resolveKoban(raw) {
+    var c = normKoban(raw);
+    if (!c || S.kobanMap[c]) return c;
+    var q = kobanKey(raw);
+    var hit = S.masters.koban.filter(function (k) { return kobanKey(k.code).indexOf(q) >= 0; });
+    return hit.length === 1 ? hit[0].code : c;
+  }
+
   /* ---------- 状態 ---------- */
   var S = {
     phase: 'boot',           // boot | ready | gate | down
@@ -270,8 +300,7 @@
       '<div class="scroll" id="scroll">' + main + '</div>' +
       (S.view === 'today' ? renderActions() : '') + renderStatus() +
       renderSheet() + renderConfirm() +
-      (S.toast ? '<div class="toast' + (S.toast.ng ? ' is-ng' : '') + '" role="status">' + (S.toast.ng ? I.warn : I.check) + '<span>' + esc(S.toast.msg) + '</span></div>' : '') +
-      kobanDatalist();
+      (S.toast ? '<div class="toast' + (S.toast.ng ? ' is-ng' : '') + '" role="status">' + (S.toast.ng ? I.warn : I.check) + '<span>' + esc(S.toast.msg) + '</span></div>' : '');
 
     /* 入力中の欄とカーソルの位置を残す（定期の読み直しで打っている文字が消えないように） */
     var ae = document.activeElement; var fid = null, ss = null, se = null;
@@ -298,16 +327,6 @@
         if (ss != null) { try { g.setSelectionRange(ss, se); } catch (e) { /* noop */ } }
       }
     }
-  }
-  var dlCache = { n: -1, html: '' };
-  function kobanDatalist() {
-    if (dlCache.n !== S.masters.koban.length) {
-      dlCache.n = S.masters.koban.length;
-      dlCache.html = '<datalist id="dl-koban"><option value="' + GENERAL + '">工番なし</option>' +
-        S.masters.koban.map(function (k) { return '<option value="' + esc(k.code) + '">' + esc((k.customer || '') + ' ' + (k.product || '')) + '</option>'; }).join('') +
-        '</datalist>';
-    }
-    return dlCache.html;
   }
 
   function gateHtml() {
@@ -365,10 +384,35 @@
     return '<div class="item-koban"><code>' + esc(code) + '</code><span>' + esc(info) + '</span></div>';
   }
   function kobanHint(raw) {
-    var c = normKoban(raw);
+    var c = resolveKoban(raw);
     if (!c) return '工番のない作業として扱います';
     var k = S.kobanMap[c];
-    return k ? (k.customer || '') + '　' + (k.product || '') : '工番マスタに見つかりません（保存できません）';
+    if (k) return (c !== normKoban(raw) ? c + '　' : '') + (k.customer || '') + '　' + (k.product || '');
+    var n = kobanMatches(raw).length;
+    return n ? '候補 ' + n + ' 件。下の一覧から選んでください' : '工番マスタに見つかりません（保存できません）';
+  }
+  function kobanSugHtml(raw) {
+    var list = kobanMatches(raw, 30);
+    var gen = '<li role="option" data-act="pick-koban" data-v="">（一般作業）<small>工番なし</small></li>';
+    if (!kobanKey(raw)) return gen;
+    return list.map(function (k, i) {
+      return '<li role="option" id="ksug-' + i + '" data-act="pick-koban" data-v="' + esc(k.code) + '"><code>' + esc(k.code) + '</code><small>' +
+        esc(((k.customer || '') + ' ' + (k.product || '')).trim()) + '</small></li>';
+    }).join('');
+  }
+  function showKobanSug(inp, open) {
+    var ul = inp.parentNode.querySelector('.koban-sug');
+    if (!ul) return;
+    var html = open ? kobanSugHtml(inp.value) : '';
+    ul.innerHTML = html; ul.hidden = !html; ul.removeAttribute('data-sel');
+    inp.setAttribute('aria-expanded', String(!!html));
+    inp.removeAttribute('aria-activedescendant');
+  }
+  function pickKoban(inp, code) {
+    inp.value = code;
+    if (S.edit) S.edit.draft.kouban = code;
+    var ed = inp.closest('[data-editor]'); var h = ed && ed.querySelector('[data-hint="koban"]'); if (h) h.textContent = kobanHint(code);
+    showKobanSug(inp, false);
   }
   function durText(it) {
     if (it.hoursLabel) return it.hoursLabel;
@@ -448,7 +492,8 @@
     var d = ed.draft;
     var len = (d.detail || '').length;
     return '<li class="editor" data-editor="today" aria-label="本日の作業の入力">' +
-      '<div class="f-row"><label for="ed-koban">工番</label><input id="ed-koban" class="inp is-code" list="dl-koban" data-f="kouban" value="' + esc(d.kouban) + '" placeholder="LW25041 または （一般作業）" autocomplete="off">' +
+      '<div class="f-row"><label for="ed-koban">工番</label><span class="koban-box"><input id="ed-koban" class="inp is-code" data-f="kouban" value="' + esc(d.kouban) + '" placeholder="数字だけでも探せます（例 26179）" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="koban-sug">' +
+      '<ul class="koban-sug" id="koban-sug" role="listbox" hidden></ul></span>' +
       '<span class="f-hint" data-hint="koban">' + esc(kobanHint(d.kouban)) + '</span></div>' +
       durField(d) +
       '<div class="f-row"><label for="ed-detail">作業内容</label><div class="ta-wrap"><textarea id="ed-detail" class="ta" data-f="detail" maxlength="500" rows="3" placeholder="何をするか">' + esc(d.detail) + '</textarea>' +
@@ -520,7 +565,8 @@
       '<div class="f-row"><span class="f-label" id="lbl-cont">状態</span><div class="seg" role="radiogroup" aria-labelledby="lbl-cont">' +
       '<button type="button" role="radio" aria-checked="' + !!d.continued + '" data-act="pick-cont" data-v="1">継続</button>' +
       '<button type="button" role="radio" aria-checked="' + !d.continued + '" data-act="pick-cont" data-v="0">完了</button></div></div>' +
-      '<div class="f-row"><label for="ed-koban">工番</label><input id="ed-koban" class="inp is-code" list="dl-koban" data-f="kouban" value="' + esc(d.kouban) + '" placeholder="LW25041 または （一般作業）" autocomplete="off">' +
+      '<div class="f-row"><label for="ed-koban">工番</label><span class="koban-box"><input id="ed-koban" class="inp is-code" data-f="kouban" value="' + esc(d.kouban) + '" placeholder="数字だけでも探せます（例 26179）" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="koban-sug">' +
+      '<ul class="koban-sug" id="koban-sug" role="listbox" hidden></ul></span>' +
       '<span class="f-hint" data-hint="koban">' + esc(kobanHint(d.kouban)) + '</span></div>' +
       (reportRequired() ? '<div class="f-row"><label for="ed-gyomu">業務</label><select id="ed-gyomu" class="sel" data-f="gyomuNo">' + opts + '</select>' +
       '<span class="f-hint">' + esc(S.me.user.dept || '') + 'の業務だけを出しています</span></div>' : '') +
@@ -959,7 +1005,7 @@
     if (!emptyOk && !(h > 0)) return editError(ed, '時間は 0.5 以上で入れてください。', '#ed-hours');
     if (ed.list === 'today' && h > 12) return editError(ed, '1 日の作業なので、12 時間までで入れてください。', '#ed-hours');
     if (h != null && h > 24) return editError(ed, '時間は 24 時間までです。', '#ed-hours');
-    var kouban = normKoban(d.kouban);
+    var kouban = resolveKoban(d.kouban);
     if (kouban && S.masters.koban.length && !S.kobanMap[kouban]) return editError(ed, '工番 ' + kouban + ' は工番マスタにありません。候補から選ぶか、空（（一般作業））にしてください。', '#ed-koban');
     var label = ed.list === 'today' && d.hoursLabel && HOUR_CHIPS.some(function (c) { return c.label === d.hoursLabel && c.h === h; }) ? d.hoursLabel : null;
     var body = {
@@ -1211,6 +1257,7 @@
     if (act === 'layer-close') { if (e.target === el) closeTop(); return; }
     if (act !== 'menu' && S.menu && !el.closest('.menu')) S.menu = false;
     switch (act) {
+      case 'pick-koban': { var ki = el.closest('.f-row').querySelector('#ed-koban'); if (ki) { pickKoban(ki, v || ''); ki.focus(); } break; }
       case 'menu': S.menu = !S.menu; if (S.menu) S.focus = '.menu button'; render(); break;
       case 'reload-all': reloadAll().then(function () { if (S.phase === 'ready') toast('最新の内容を読み直しました'); render(); }); break;
       case 'open-outlook': S.menu = false; toHost({ type: 'open-outlook' }); render(); break;
@@ -1294,7 +1341,7 @@
     if (f && S.edit) {
       S.edit.draft[f] = t.value;
       var ed = t.closest('[data-editor]');
-      if (f === 'kouban') { var h = ed.querySelector('[data-hint="koban"]'); if (h) h.textContent = kobanHint(t.value); }
+      if (f === 'kouban') { var h = ed.querySelector('[data-hint="koban"]'); if (h) h.textContent = kobanHint(t.value); showKobanSug(t, true); }
       if (f === 'hours' && S.edit.list === 'today') { S.edit.draft.hoursLabel = null; refreshDur(ed); }
       if (f === 'detail') { var c = ed.querySelector('[data-count]'); c.textContent = t.value.length + ' / 500'; c.classList.toggle('is-over', t.value.length >= 500); }
       return;
@@ -1318,8 +1365,26 @@
     /* 日本語の変換中の Enter / Esc は変換のためのもの */
     if (e.isComposing || e.keyCode === 229 || composing) return;
     if (S.phase !== 'ready') return;
-    if (e.key === 'Escape') { if (closeTop()) e.preventDefault(); return; }
     var t = e.target;
+    if (t && t.id === 'ed-koban') {
+      var ul = t.parentNode.querySelector('.koban-sug');
+      var items = ul && !ul.hidden ? ul.querySelectorAll('li') : [];
+      if (e.key === 'ArrowDown' && !items.length) { showKobanSug(t, true); e.preventDefault(); return; }
+      if (items.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+        var n = Number(ul.getAttribute('data-sel'));
+        n = isNaN(n) || !ul.hasAttribute('data-sel') ? (e.key === 'ArrowDown' ? 0 : items.length - 1) : (n + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length;
+        ul.setAttribute('data-sel', n);
+        items.forEach(function (li, i) { li.setAttribute('aria-selected', String(i === n)); });
+        items[n].scrollIntoView({ block: 'nearest' });
+        if (items[n].id) t.setAttribute('aria-activedescendant', items[n].id);
+        e.preventDefault(); return;
+      }
+      if (items.length && e.key === 'Enter' && ul.hasAttribute('data-sel')) {
+        pickKoban(t, items[Number(ul.getAttribute('data-sel'))].getAttribute('data-v')); e.preventDefault(); return;
+      }
+      if (items.length && e.key === 'Escape') { showKobanSug(t, false); e.preventDefault(); return; }
+    }
+    if (e.key === 'Escape') { if (closeTop()) e.preventDefault(); return; }
     /* 行（role=button の div）は Enter / Space で開く */
     if ((e.key === 'Enter' || e.key === ' ') && t.getAttribute && t.getAttribute('role') === 'button' && t.tagName !== 'BUTTON' && t.hasAttribute('data-act')) {
       e.preventDefault(); t.click(); return;
@@ -1366,6 +1431,10 @@
     appEl = $('#app');
     appEl.addEventListener('click', onClick);
     appEl.addEventListener('input', onInput);
+    /* 工番の候補を押しても入力欄からフォーカスを外さない。欄を離れたら候補を閉じる */
+    appEl.addEventListener('mousedown', function (e) { if (e.target.closest && e.target.closest('.koban-sug')) e.preventDefault(); });
+    appEl.addEventListener('focusout', function (e) { if (e.target.id === 'ed-koban') showKobanSug(e.target, false); });
+    appEl.addEventListener('focusin', function (e) { if (e.target.id === 'ed-koban' && e.target.value) showKobanSug(e.target, true); });
     appEl.addEventListener('change', onChange);
     appEl.addEventListener('compositionstart', function () { composing = true; });
     appEl.addEventListener('compositionend', function () {

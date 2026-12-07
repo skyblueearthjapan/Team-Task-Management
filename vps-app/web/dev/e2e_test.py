@@ -127,6 +127,34 @@ def run_full(page: Page, label: str):
         expect(today_rows(page).nth(0)).to_contain_text("（直した）")
     check("行を開いて直す（＋−・保存ボタン）", stepper)
 
+    def koban_search():
+        page.click("#addToday")
+        sug = page.locator("#koban-sug li")
+        page.fill("#ed-koban", "２５０")                       # 全角の数字だけ: 頭以外も当たる
+        expect(sug).to_have_count(5)                            # LW25041・38・52・60・LW-2501
+        page.fill("#ed-koban", "25052")                         # 半角の数字だけで 1 件に絞れる
+        expect(sug).to_have_count(1)
+        expect(page.locator('[data-hint="koban"]')).to_contain_text("北陸油圧工業")
+        page.fill("#ed-koban", "ｌｗ－２５０１")                 # 全角の英字とダッシュ
+        expect(sug.first).to_contain_text("LW-2501")
+        page.fill("#ed-koban", "油圧")                          # 客先・品名でも探せる
+        expect(sug).to_have_count(2)
+        page.fill("#ed-koban", "4117")
+        page.press("#ed-koban", "ArrowDown")
+        page.press("#ed-koban", "Enter")                        # 候補を Enter で選ぶ（保存はしない）
+        assert page.input_value("#ed-koban") == "LW24117"
+        expect(page.locator("#koban-sug")).to_be_hidden()
+        page.fill("#ed-koban", "２５０６")
+        sug.first.click()                                        # 候補を押して選ぶ
+        assert page.input_value("#ed-koban") == "LW25060"
+        page.fill("#ed-koban", "25041")                          # 数字だけのまま保存すると工番に直る
+        page.fill("#ed-hours", "1")
+        page.fill("#ed-detail", "数字だけの工番で保存")
+        page.click("#saveEdit")
+        toast_has(page, "保存しました")
+        expect(today_rows(page).last).to_contain_text("LW25041")
+    check("工番を数字だけ・全角・客先名で探す（候補・矢印・Enter・数字だけで保存）", koban_search)
+
     def validation():
         page.click("#addToday")
         page.click("#saveEdit")
