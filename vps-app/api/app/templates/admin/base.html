@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}管理画面{% endblock %} - Team Task</title>
+<style>
+  :root { --bg:#f2f4f7; --surface:#fff; --ink:#1b2330; --line:#e4e8ee; --accent:#1556b0; --accent-soft:#e7eff9;
+          --ok:#1d8049; --ok-soft:#e3f3e9; --ng:#d1342b; --ng-soft:#fde8e6; --warn:#b45f08; --warn-soft:#fff0dc; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.6 "Yu Gothic UI","Meiryo",sans-serif; }
+  header { background:var(--surface); border-bottom:1px solid var(--line); padding:10px 20px; display:flex; gap:18px; align-items:center; flex-wrap:wrap; }
+  header b { font-size:15px; }
+  header a { color:var(--ink); text-decoration:none; }
+  header a.on { color:var(--accent); font-weight:600; }
+  .env { margin-left:auto; font-size:12px; padding:2px 8px; border-radius:10px; background:var(--warn-soft); color:var(--warn); }
+  .env.production { background:var(--ok-soft); color:var(--ok); }
+  main { max-width:1180px; margin:18px auto; padding:0 16px; }
+  section { background:var(--surface); border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin-bottom:16px; }
+  h1 { font-size:17px; margin:0 0 12px; } h2 { font-size:15px; margin:0 0 10px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { border-bottom:1px solid var(--line); padding:6px 6px; text-align:left; vertical-align:top; }
+  th { font-weight:600; color:#4a5566; background:#f8f9fb; }
+  input[type=text], input[type=email], input[type=number] { width:100%; padding:4px 6px; border:1px solid var(--line); border-radius:4px; font:inherit; }
+  button { font:inherit; padding:4px 12px; border-radius:4px; border:1px solid var(--accent); background:var(--accent); color:#fff; cursor:pointer; }
+  button.sub { background:#fff; color:var(--accent); }
+  button.ng { background:#fff; color:var(--ng); border-color:var(--ng); }
+  .badge { display:inline-block; padding:0 8px; border-radius:10px; font-size:12px; background:var(--accent-soft); color:var(--accent); }
+  .badge.ok { background:var(--ok-soft); color:var(--ok); } .badge.ng { background:var(--ng-soft); color:var(--ng); }
+  .badge.warn { background:var(--warn-soft); color:var(--warn); }
+  .muted { color:#6b7585; font-size:12px; }
+  .code { font:600 28px/1.4 Consolas,monospace; letter-spacing:4px; padding:12px 18px; background:var(--accent-soft); display:inline-block; border-radius:6px; }
+  form.inline { display:inline; }
+</style>
+</head>
+<body>
+<header>
+  <b>Team Task 管理</b>
+  <a href="/admin">動き</a>
+  <a href="/admin/users">社員</a>
+  <a href="/admin/devices">端末</a>
+  <a href="/admin/mail">メール</a>
+  <a href="/admin/submissions">日報の提出</a>
+  <span class="env {{ env }}">APP_ENV={{ env }}</span>
+  <span class="muted">{{ admin.email }}</span>
+</header>
+<main>
+{% block body %}{% endblock %}
+</main>
+</body>
+</html>

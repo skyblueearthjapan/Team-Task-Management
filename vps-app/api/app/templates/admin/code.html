@@ -1,0 +1,11 @@
+{% extends "admin/base.html" %}
+{% block title %}登録コード{% endblock %}
+{% block body %}
+<section>
+  <h1>{{ user.name }} さんの登録コード</h1>
+  <p class="code">{{ code }}</p>
+  <p>このコードは今だけ表示します。PC のアプリの登録画面に入れてもらってください。7 日で使えなくなり、1 回だけ使えます。</p>
+  <p class="muted">前に発行した使っていないコードは、これで使えなくなりました。</p>
+  <p><a href="/admin/users">社員の一覧へ戻る</a></p>
+</section>
+{% endblock %}

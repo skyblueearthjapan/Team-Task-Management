@@ -1,0 +1,48 @@
+{% extends "admin/base.html" %}
+{% block title %}社員{% endblock %}
+{% block body %}
+<section>
+  <h1>社員</h1>
+  <p class="muted">作業員マスタの列は、作業員コードで突き合わせた名前・部署です。登録コードは発行した画面で 1 回だけ見えます（7 日で失効）。</p>
+  <table>
+    <tr><th>作業員コード</th><th>名前</th><th>部署</th><th>メール</th><th>署名（名前／メール）</th><th>日報あり</th><th>宛先に入れる</th><th>有効</th><th>順</th><th>作業員マスタ</th><th></th></tr>
+    {% for u in users %}
+    {% set w = workers.get(u.worker_code or "") %}
+    <tr>
+      <td><input form="u{{ u.id }}" type="text" name="worker_code" value="{{ u.worker_code or '' }}" size="5"></td>
+      <td><input form="u{{ u.id }}" type="text" name="name" value="{{ u.name }}"></td>
+      <td><input form="u{{ u.id }}" type="text" name="dept" value="{{ u.dept }}"></td>
+      <td><input form="u{{ u.id }}" type="email" name="email" value="{{ u.email }}"></td>
+      <td><input form="u{{ u.id }}" type="text" name="signature_name" value="{{ u.signature_name }}"><input form="u{{ u.id }}" type="email" name="signature_email" value="{{ u.signature_email }}"></td>
+      <td><input form="u{{ u.id }}" type="checkbox" name="report_required" {% if u.report_required %}checked{% endif %}></td>
+      <td><input form="u{{ u.id }}" type="checkbox" name="is_recipient" {% if u.is_recipient %}checked{% endif %}></td>
+      <td><input form="u{{ u.id }}" type="checkbox" name="active" {% if u.active %}checked{% endif %}></td>
+      <td><input form="u{{ u.id }}" type="number" name="display_order" value="{{ u.display_order }}" style="width:4em"></td>
+      <td class="muted">{% if w %}{{ w.name }}／{{ w.dept }}{% if not w.active %}（無効）{% endif %}{% elif u.worker_code %}<span class="badge warn">見つかりません</span>{% else %}—{% endif %}</td>
+      <td>
+        <form id="u{{ u.id }}" class="inline" method="post" action="/admin/users"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ u.id }}"><button class="sub">保存</button></form>
+        {% if u.active %}
+        <form class="inline" method="post" action="/admin/users/{{ u.id }}/code"><input type="hidden" name="csrf" value="{{ csrf }}"><button>登録コード</button></form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</section>
+<section>
+  <h2>社員を足す</h2>
+  <form method="post" action="/admin/users">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <table>
+      <tr><th>作業員コード</th><th>名前</th><th>部署</th><th>メール</th><th>日報あり</th><th>宛先に入れる</th></tr>
+      <tr>
+        <td><input type="text" name="worker_code"></td><td><input type="text" name="name"></td>
+        <td><input type="text" name="dept"></td><td><input type="email" name="email"></td>
+        <td><input type="checkbox" name="report_required"></td><td><input type="checkbox" name="is_recipient" checked></td>
+      </tr>
+    </table>
+    <input type="hidden" name="active" value="on">
+    <p><button>足す</button></p>
+  </form>
+</section>
+{% endblock %}

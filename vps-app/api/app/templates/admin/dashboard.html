@@ -1,0 +1,38 @@
+{% extends "admin/base.html" %}
+{% block title %}動き{% endblock %}
+{% block body %}
+<section>
+  <h1>動き</h1>
+  <table>
+    <tr><th>仕事</th><th>最後の実行</th><th>成否</th><th>中身</th></tr>
+    {% for r in runs %}
+    <tr>
+      <td>{{ r.job }}</td>
+      <td>{{ r.row.started_at|jst if r.row else "まだ" }}</td>
+      <td>{% if r.row %}{% if r.row.ok %}<span class="badge ok">成功</span>{% elif r.row.ok is none %}<span class="badge">実行中</span>{% else %}<span class="badge ng">失敗</span>{% endif %}{% endif %}</td>
+      <td class="muted">{{ (r.row.detail|tojson)[:300] if r.row else "" }}</td>
+    </tr>
+    {% endfor %}
+    <tr>
+      <td>backup</td>
+      <td>{{ backup.at|jst if backup else "見つかりません" }}</td>
+      <td>{% if backup %}<span class="badge ok">あり</span>{% else %}<span class="badge warn">なし</span>{% endif %}</td>
+      <td class="muted">{% if backup %}{{ backup.name }}（{{ backup.size }} バイト）{% endif %}</td>
+    </tr>
+  </table>
+  <form method="post" action="/admin/master-sync" style="margin-top:10px">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button>マスタを今読み込む</button>
+  </form>
+</section>
+<section>
+  <h2>状態</h2>
+  <table>
+    <tr><th>委任（Google）</th><td>{% if delegate.authorized %}<span class="badge ok">許可済み</span> {{ delegate.accountEmail }}（{{ delegate.grantedAt[:16] }}）{% else %}<span class="badge ng">未許可</span> <a href="/auth/google-delegate/start">許可する</a>{% endif %}</td></tr>
+    <tr><th>作業日報への送信</th><td>{% if env != "production" %}<span class="badge warn">送らない（dryRun）</span>{% elif nippo_enabled %}<span class="badge ok">送る</span>{% else %}<span class="badge warn">止めている（NIPPO_SUBMIT_ENABLED=false）</span>{% endif %}</td></tr>
+    <tr><th>AI 補助</th><td>{% if ai_enabled %}<span class="badge ok">使える</span>{% else %}<span class="badge warn">鍵が無い</span>{% endif %}</td></tr>
+    <tr><th>メール</th><td>{% for k, v in mail_counts.items() %}<span class="badge">{{ k }} {{ v }}</span> {% endfor %}</td></tr>
+    <tr><th>日報の提出</th><td>{% for k, v in sub_counts.items() %}<span class="badge">{{ k }} {{ v }}</span> {% endfor %}</td></tr>
+  </table>
+</section>
+{% endblock %}

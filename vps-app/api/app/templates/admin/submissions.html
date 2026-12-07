@@ -1,0 +1,25 @@
+{% extends "admin/base.html" %}
+{% block title %}日報の提出{% endblock %}
+{% block body %}
+<section>
+  <h1>日報の提出（送信待ち・失敗）</h1>
+  <table>
+    <tr><th>提出</th><th>社員</th><th>日付</th><th>状態</th><th>回数</th><th>次の再試行</th><th>誤り</th><th></th></tr>
+    {% for s in subs %}
+    {% set u = users.get(s.user_id) %}
+    <tr>
+      <td>{{ s.created_at|jst }}</td>
+      <td>{{ u.name if u else "?" }}</td>
+      <td>{{ s.work_date }}</td>
+      <td><span class="badge {% if s.status == 'failed' %}ng{% else %}warn{% endif %}">{{ s.status }}</span></td>
+      <td>{{ s.attempts }}</td>
+      <td>{{ s.next_attempt_at|jst }}</td>
+      <td class="muted">{{ s.last_error or "" }}</td>
+      <td><form class="inline" method="post" action="/admin/submissions/{{ s.id }}/retry"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sub">再送</button></form></td>
+    </tr>
+    {% else %}
+    <tr><td colspan="8" class="muted">ありません。</td></tr>
+    {% endfor %}
+  </table>
+</section>
+{% endblock %}
