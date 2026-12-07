@@ -69,12 +69,17 @@ def test_parse_maps_entries_and_master(web, owner, ai_on):
     assert "2026-12-07" in content and "機械設計" in content and "LW26041\tA社\t搬送装置" in content
 
 
-def test_today_section_never_continued(web, owner, ai_on):
-    ai_on(FakeMessages({"entries": [{"kouban": "", "detail": "a", "hours": 2, "hoursLabel": "2時間",
-                                     "continued": True}]}))
+def test_section_is_optional_and_continued_is_kept(web, owner, ai_on):
+    """section は省いてよい。continued は読んだまま返し、本日・前日は画面が後で選ぶ。"""
+    fake = ai_on(FakeMessages({"entries": [{"kouban": "", "detail": "a", "hours": 2, "hoursLabel": "2時間",
+                                            "continued": True}]}))
     c, _, _ = web(owner)
-    e = c.post("/api/ai/parse", json={"text": "a", "section": "today"}).json()["entries"][0]
-    assert e["continued"] is False and e["hours"] == 2 and e["hoursLabel"] == "2時間"
+    res = c.post("/api/ai/parse", json={"text": "a"})
+    assert res.status_code == 200
+    e = res.json()["entries"][0]
+    assert e["continued"] is True and e["hours"] == 2 and e["hoursLabel"] == "2時間" and "section" not in e
+    assert "決まっていない" in fake.calls[0]["messages"][0]["content"]
+    assert c.post("/api/ai/parse", json={"text": "a", "section": "x"}).status_code == 400
 
 
 def test_rate_limit_per_user(web, owner, ai_on):

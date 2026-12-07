@@ -113,6 +113,8 @@ def day(date: str | None = None, ctx: WebContext = Depends(require_web), db: Ses
     return {
         "date": ymd(d),
         "prevDate": ymd(prev),
+        "prevKind": rules.prev_kind(db, d, prev),
+        "gapDays": rules.gap_days(db, d, prev),
         "today": [item_json(db, i, user.dept) for i in today_items],
         "prev": [item_json(db, i, user.dept) for i in prev_items],
         "prevHours": hours_value(Decimal(prev_hours)) or 0,
@@ -182,6 +184,16 @@ def _own_item(db: Session, user: User, item_id: str) -> WorkItem:
     return item
 
 
+def _locked(db: Session, item: WorkItem) -> bool:
+    """提出済み、または提出を送っている途中（pending）の行は直せない。failed になれば外れる。"""
+    if item.submitted_at is not None:
+        return True
+    if item.submission_id is None:
+        return False
+    sub = db.get(DailySubmission, item.submission_id)
+    return sub is not None and sub.status == "pending"
+
+
 def _next_position(db: Session, user: User, report_date: date, section: str) -> int:
     cur = db.scalar(select(func.max(WorkItem.position)).where(
         WorkItem.user_id == user.id, WorkItem.report_date == report_date, WorkItem.section == section,
@@ -207,7 +219,7 @@ def create_item(request: Request, body: dict = Body(...), ctx: WebContext = Depe
     def work() -> tuple[int, Any]:
         section = _section(body.get("section"))
         d = _date_param(body.get("date"))
-        report_date = d if section == "today" else rules.previous_working_day(db, d)
+        report_date = d  # 行の日付そのもの（prev の行は前の稼働日を送る。画面と同じ）
         errs: list[tuple[str, str]] = []
         detail, e = _detail(body.get("detail"))
         errs += e
@@ -237,7 +249,7 @@ def update_item(item_id: str, body: dict = Body(...), ctx: WebContext = Depends(
                 db: Session = Depends(get_db)) -> Response:
     user = ctx.user
     item = _own_item(db, user, item_id)
-    if item.submitted_at is not None:
+    if _locked(db, item):
         raise ApiError(423, {"error": "submitted"})
     if body.get("rowVersion") != item.row_version:
         return JSONResponse({"error": "conflict", "item": item_json(db, item, user.dept)}, status_code=409)
@@ -279,7 +291,7 @@ def delete_item(item_id: str, rowVersion: int | None = None, ctx: WebContext = D
                 db: Session = Depends(get_db)) -> Response:
     user = ctx.user
     item = _own_item(db, user, item_id)
-    if item.submitted_at is not None:
+    if _locked(db, item):
         raise ApiError(423, {"error": "submitted"})
     if rowVersion != item.row_version:
         return JSONResponse({"error": "conflict", "item": item_json(db, item, user.dept)}, status_code=409)
@@ -324,7 +336,8 @@ def copy_item(item_id: str, body: dict = Body(...), ctx: WebContext = Depends(re
 @router.post("/api/ai/parse")
 def ai_parse(body: dict = Body(...), ctx: WebContext = Depends(require_web), db: Session = Depends(get_db),
              settings: Settings = Depends(get_settings)) -> Response:
-    section = _section(body.get("section"))
+    # section は省いてよい（画面は読んだ後に本日・前日を選ぶ）。
+    section = _section(body.get("section")) if body.get("section") not in (None, "") else None
     text = str(body.get("text") or "").strip()
     if not text:
         raise _errors(("text", "読み取る文を入れてください。"))
@@ -444,7 +457,7 @@ def submit_report(request: Request, body: dict = Body(...), ctx: WebContext = De
             if item.section != "prev" or item.report_date != d:
                 errs.append({"field": f"rows[{idx}].itemId", "message": "この日の前日の報告の行ではありません。"})
                 continue
-            if item.submitted_at is not None:
+            if _locked(db, item):
                 raise ApiError(423, {"error": "submitted"})
             code, _master, e = _kouban(db, r.get("kouban") if "kouban" in r else item.kouban)
             gyomu_no, e2 = _gyomu(db, user, r.get("gyomuNo") if "gyomuNo" in r else item.gyomu_no)
@@ -486,6 +499,8 @@ def submit_report(request: Request, body: dict = Body(...), ctx: WebContext = De
                               idempotency_key=key, status="pending", payload=payload, attempts=0, created_at=now)
         db.add(sub)
         db.flush()
+        for item in items:
+            item.submission_id = sub_id  # 送り終わるまで行を鍵にする（failed で外れる）
         db.commit()  # 送る前に記録を残す（送った後に落ちても worker が続きをする）
         nippo.send_once(db, sub, settings)
         db.flush()

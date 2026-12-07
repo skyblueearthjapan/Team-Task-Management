@@ -204,7 +204,7 @@ def test_submit_api_production_failed_returns_row_errors(web, owner, db, setting
     monkeypatch.setattr(api_web, "today_jst", lambda: date(2026, 12, 7))
     settings_holder["s"] = prod()
     c, _, _ = web(owner)
-    item = c.post("/api/items", json={"date": "2026-12-07", "section": "prev", "detail": "x", "hours": 1,
+    item = c.post("/api/items", json={"date": "2026-12-05", "section": "prev", "detail": "x", "hours": 1,
                                       "gyomuNo": "6423"}, headers={"Idempotency-Key": str(uuid.uuid4())}).json()
     nippo.HTTP_POST = Recorder(FakeResp(400, {"ok": False, "errors": [
         {"field": "kouban", "entry": "0", "message": "工番が正しくありません。"}]}))
@@ -218,3 +218,26 @@ def test_submit_api_production_failed_returns_row_errors(web, owner, db, setting
     # 鍵は外したまま: 直せる
     assert c.patch(f"/api/items/{item['id']}", json={"detail": "直す", "rowVersion": 1}).status_code == 200
     assert db.scalars(select(DailySubmission)).one().status == "failed"
+
+
+def test_pending_submission_locks_rows_until_failed(web, owner, db, settings_holder, monkeypatch):
+    """送っている途中（pending）の行は直せない（423）。failed になれば外れる。"""
+    from app import api_web
+
+    monkeypatch.setattr(api_web, "today_jst", lambda: date(2026, 12, 7))
+    settings_holder["s"] = prod()
+    c, _, _ = web(owner)
+    item = c.post("/api/items", json={"date": "2026-12-05", "section": "prev", "detail": "x", "hours": 1,
+                                      "gyomuNo": "6423"}, headers={"Idempotency-Key": str(uuid.uuid4())}).json()
+    nippo.HTTP_POST = Recorder(FakeResp(503, {}))
+    body = {"date": "2026-12-05", "rows": [{"itemId": item["id"], "gyomuNo": "6423", "hours": 1}]}
+    res = c.post("/api/report/submit", headers={"Idempotency-Key": str(uuid.uuid4())}, json=body)
+    assert res.json()["status"] == "pending" and res.json()["error"]
+    assert c.patch(f"/api/items/{item['id']}", json={"detail": "y", "rowVersion": 1}).status_code == 423
+    assert c.delete(f"/api/items/{item['id']}?rowVersion=1").status_code == 423
+    again = c.post("/api/report/submit", headers={"Idempotency-Key": str(uuid.uuid4())}, json=body)
+    assert again.status_code == 423
+    sub = db.scalars(select(DailySubmission)).one()
+    sub.status = "failed"
+    db.commit()
+    assert c.patch(f"/api/items/{item['id']}", json={"detail": "y", "rowVersion": 1}).status_code == 200

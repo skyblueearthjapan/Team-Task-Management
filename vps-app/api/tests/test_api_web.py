@@ -36,6 +36,8 @@ def others(db):
 def add(c, **body):
     payload = {"date": "2026-12-07", "section": "today", "detail": "承認図作成", "kouban": "LW26041",
                "hours": None, "hoursLabel": "2時間", "continued": False, "gyomuNo": None}
+    if body.get("section") == "prev" and "date" not in body:
+        payload["date"] = "2026-12-05"  # prev の行は前の稼働日を送る（画面と同じ）
     payload.update(body)
     return c.post("/api/items", json=payload, headers=idem())
 
@@ -140,7 +142,7 @@ def test_create_item_and_day(web, owner):
                          "rowVersion"}
     prev = add(c, section="prev", hoursLabel=None, hours=1.5, gyomuNo="6423", continued=True, kouban="")
     assert prev.status_code == 201 and prev.json()["date"] == "2026-12-05"
-    assert prev.json()["gyomuName"] == "承認図作成" and prev.json()["kouban"] == ""
+    assert prev.json()["gyomuName"] == "承認図作成" and prev.json()["kouban"] is None
     day = c.get("/api/day?date=2026-12-07").json()
     assert day["date"] == "2026-12-07" and day["prevDate"] == "2026-12-05"
     assert [i["detail"] for i in day["today"]] == ["承認図作成"] and len(day["prev"]) == 1
@@ -160,7 +162,8 @@ def test_create_item_validation(web, owner):
     assert add(c, hoursLabel="1日").status_code == 400
     assert add(c, section="x").status_code == 400
     assert add(c, hours=None, hoursLabel=None).status_code == 201  # 時間は空でよい
-    assert add(c, kouban="（一般作業）").json()["kouban"] == ""
+    assert add(c, kouban="（一般作業）").json()["kouban"] is None
+    assert add(c, kouban=None).json()["kouban"] is None
 
 
 def test_create_item_requires_idempotency_key_and_replays(web, owner, db):
@@ -359,3 +362,13 @@ def test_history(web, owner, db):
     more = c.get("/api/history?before=2026-12-04&limit=14").json()
     assert [d["date"] for d in more["days"]] == ["2026-12-02", "2026-12-01"]  # 12/3 は休日
     assert more["nextBefore"] is None
+
+
+def test_day_gap_days(web, owner):
+    c, _, _ = web(owner)
+    day = c.get("/api/day?date=2026-12-07").json()
+    assert day["prevKind"] == "出勤土曜" and day["gapDays"] == [{"date": "2026-12-06", "kind": "週末"}]
+    day = c.get("/api/day?date=2026-12-04").json()  # 12/3 は休日 → 前の稼働日は 12/2
+    assert day["prevDate"] == "2026-12-02" and day["prevKind"] == "休日"
+    assert day["gapDays"] == [{"date": "2026-12-03", "kind": "休日"}]
+    assert c.get("/api/day?date=2026-12-02").json()["gapDays"] == []

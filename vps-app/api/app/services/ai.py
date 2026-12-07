@@ -110,7 +110,7 @@ def _master(db: Session) -> list[MKoban]:
     return list(db.scalars(select(MKoban).order_by(MKoban.code.desc()).limit(MASTER_LIMIT)))
 
 
-def parse(db: Session, user: User, text: str, section: str, today: date, settings: Settings) -> dict[str, Any]:
+def parse(db: Session, user: User, text: str, section: str | None, today: date, settings: Settings) -> dict[str, Any]:
     if not settings.ai_enabled:
         raise AiDisabled()
     check_rate(db, user, settings)
@@ -121,7 +121,8 @@ def parse(db: Session, user: User, text: str, section: str, today: date, setting
     masters = _master(db)
     by_code = {m.code: m for m in db.scalars(select(MKoban))}
     master_text = "\n".join(f"{m.code}\t{m.customer}\t{m.product}" for m in masters)
-    kind = "本日の作業内容（これからする予定）" if section == "today" else "前日の作業報告（済んだ作業）"
+    kind = {"today": "本日の作業内容（これからする予定）", "prev": "前日の作業報告（済んだ作業）"}.get(
+        section or "", "本日の予定か前日の報告か決まっていない（どちらにも使えるように読む）")
     user_text = (
         f"本日の日付: {today.isoformat()}\n部署: {user.dept or '不明'}\n読み取る欄: {kind}\n\n"
         f"工番マスタ（工番\t受注先\t品名）:\n{master_text}\n\n自由文:\n{text[:MAX_TEXT]}"
@@ -169,6 +170,6 @@ def parse(db: Session, user: User, text: str, section: str, today: date, setting
             "detail": detail,
             "hours": hours,
             "hoursLabel": label,
-            "continued": bool(e.get("continued")) if section == "prev" else False,
+            "continued": bool(e.get("continued")),
         })
     return {"entries": entries, "unrecognized": unrecognized}

@@ -36,7 +36,7 @@ def item_json(db: Session, item: WorkItem, dept: str = "") -> dict[str, Any]:
         "date": ymd(item.report_date),
         "section": item.section,
         "position": item.position,
-        "kouban": item.kouban or "",
+        "kouban": item.kouban or None,  # 一般作業（工番なし）は null
         "customer": item.customer,
         "product": item.product,
         "detail": item.detail,

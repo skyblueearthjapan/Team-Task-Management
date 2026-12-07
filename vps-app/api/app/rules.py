@@ -85,5 +85,17 @@ def prev_kind(db: Session, ref: date, prev: date) -> str | None:
     return None
 
 
+def gap_days(db: Session, ref: date, prev: date) -> list[dict[str, str]]:
+    """前の稼働日と ref の間の休み（/api/day の gapDays）。カレンダーの区分（休日・祝日）が無い土日は「週末」。"""
+    cal = calendar_map(db, prev, ref)
+    out = []
+    cur = prev + timedelta(days=1)
+    while cur < ref:
+        kind = cal.get(cur)
+        out.append({"date": cur.isoformat(), "kind": kind if kind in ("休日", "祝日") else "週末" if kind is None else "休日"})
+        cur += timedelta(days=1)
+    return out
+
+
 def hours_from_label(label: str | None) -> Decimal | None:
     return HOURS_LABELS.get(label or "")
