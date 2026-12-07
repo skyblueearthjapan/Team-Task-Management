@@ -215,8 +215,22 @@
     if (S.phase !== 'ready') return;
     pollTimer = setTimeout(poll, ms != null ? ms : (anyBusy() ? POLL_FAST : POLL_SLOW));
   }
+  /* 画面の新しい版が出たら、入力していないときに読み直す（PC のアプリは閉じても裏で動き続けるため） */
+  var appVer = null, appVerAt = 0;
+  function checkNewVersion() {
+    if (Date.now() - appVerAt < 120000 || !window.fetch) return;
+    appVerAt = Date.now();
+    fetch('/app/app.js', { method: 'HEAD', cache: 'no-store', credentials: 'same-origin' }).then(function (r) {
+      if (!r.ok) return;
+      var v = (r.headers.get('ETag') || '') + '|' + (r.headers.get('Last-Modified') || '');
+      if (v === '|') return;
+      if (appVer === null) { appVer = v; return; }
+      if (v !== appVer && !S.edit && !S.sheet && !S.confirm && !S.menu) location.reload();
+    }, function () { /* つながらないときは次の回に */ });
+  }
   function poll() {
     if (S.phase !== 'ready') return;
+    checkNewVersion();
     var jobs = [loadDay()];
     if (Date.now() - lastMeAt > 55000) jobs.push(loadMe().then(function () { return true; }));
     Promise.all(jobs).then(function (changed) {
@@ -1423,6 +1437,7 @@
       return Promise.all([loadMasters(), loadDay()]);
     }).then(function () {
       S.phase = 'ready';
+      checkNewVersion();
       toHost({ type: 'set-title', title: 'タスク管理 — ' + S.me.user.name });
       render();
       if (S.view === 'history') { S.hist.loaded = false; histOpen(); }
