@@ -48,6 +48,7 @@ var RATE_LIMIT_CACHE_PREFIX_ = 'ai:rate:';
  *   message       {string}  エラー詳細（エラー時のみ）
  */
 function aiParseNaturalLanguage(text, context) {
+  assertNotMigrated_();
   context = context || {};
   var staffId       = context.staffId       || 'anonymous';
   var referenceDate = context.referenceDate || Utilities.formatDate(new Date(), 'JST', 'yyyy-MM-dd');
@@ -135,6 +136,7 @@ function aiParseNaturalLanguage(text, context) {
  *   message       {string}   エラー詳細（エラー時のみ）
  */
 function aiSuggestForReport(hint, context) {
+  assertNotMigrated_();
   context = context || {};
   var staffId       = context.staffId       || 'anonymous';
   var referenceDate = context.referenceDate || Utilities.formatDate(new Date(), 'JST', 'yyyy-MM-dd');

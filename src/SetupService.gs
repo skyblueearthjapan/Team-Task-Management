@@ -18,6 +18,7 @@
  */
 
 function setupAll() {
+  assertNotMigrated_();
   setupScriptProperties();
   setupInitialSheets();
   setupInitialMasters();
@@ -34,6 +35,7 @@ function setupAll() {
  * スクリプトプロパティの初期値を投入する。既存値は保護する。
  */
 function setupScriptProperties() {
+  assertNotMigrated_();
   const props = PropertiesService.getScriptProperties();
   const current = props.getProperties();
 
@@ -61,6 +63,7 @@ function setupScriptProperties() {
  * 既存シートはそのまま、ヘッダ行が空の場合のみヘッダを書き込む。
  */
 function setupInitialSheets() {
+  assertNotMigrated_();
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   // MailQueue_Archive は archiveOldMailQueue() 初回実行時に自動生成（仕様 §11）。
   // ここでは作成しない。スキーマは Config.gs に保持済み。
@@ -111,6 +114,7 @@ function setupInitialSheets() {
  * 既にデータ（2行目以降）がある場合はスキップする。
  */
 function setupInitialMasters() {
+  assertNotMigrated_();
   const ss = SpreadsheetApp.getActiveSpreadsheet();
 
   seedSheetIfEmpty_(ss, SHEET_NAMES.WORK_TYPES, DEFAULT_WORK_TYPES);
@@ -153,6 +157,7 @@ function generateRandomToken_() {
  * 暴発防止のため、コード内で confirmed=true に書き換えてから実行すること。
  */
 function resetAllSheets() {
+  assertNotMigrated_();
   const confirmed = false;
   if (!confirmed) {
     throw new Error('resetAllSheets はガードされています。コード内で confirmed=true にしてから実行してください。');
@@ -238,6 +243,7 @@ function verifySchemaIntegrity() {
  * @returns {Object} {sheetName: addedColumns[]} 形式の結果サマリ
  */
 function migrateSchema() {
+  assertNotMigrated_();
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const result = {};
 
@@ -286,6 +292,7 @@ function migrateSchema() {
  * @returns {GoogleAppsScript.Spreadsheet.Sheet} Archive シートオブジェクト
  */
 function createMailQueueArchiveIfMissing() {
+  assertNotMigrated_();
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const name = SHEET_NAMES.MAIL_QUEUE_ARCHIVE;
   let sheet = ss.getSheetByName(name);
@@ -324,6 +331,7 @@ function createMailQueueArchiveIfMissing() {
  * setupInitialMasters の補強として単体でも呼び出し可能。
  */
 function seedAdminSettingsIfMissing() {
+  assertNotMigrated_();
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(SHEET_NAMES.SETTINGS);
   if (!sheet) {
@@ -408,6 +416,7 @@ function applyDateColumnFormat_(sheet, sheetName) {
  * @returns {{deleted:number, groups:number, message:string, candidates?:Array}|{error:string}}
  */
 function dedupeDailyReports(dryRun) {
+  assertNotMigrated_();
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
@@ -502,6 +511,7 @@ function dedupeDailyReports(dryRun) {
  * setupAll() から自動呼び出しされるため、ユーザーが直接実行する必要はない。
  */
 function fixDateColumnsToText() {
+  assertNotMigrated_();
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var dateColumnsMap = {
     'Schedules':    ['startDate', 'endDate'],

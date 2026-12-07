@@ -41,6 +41,7 @@
  * @returns {{ success: true, ids: string[] } | { success: false, reason: string, submittedSeqs?: string[] }}
  */
 function submitDailyReports(staffId, rows) {
+  assertNotMigrated_();
   if (!rows || rows.length === 0) {
     return { success: false, reason: 'NO_ROWS' };
   }
@@ -209,6 +210,7 @@ function submitDailyReports(staffId, rows) {
  * @returns {{ cleared: number }} クリアした行数
  */
 function resetAllDailyReportSubmissionFlags() {
+  assertNotMigrated_();
   var rows = listAll(SHEET_NAMES.DAILY_REPORTS);
   var cleared = 0;
   rows.forEach(function(r) {

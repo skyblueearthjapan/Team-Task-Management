@@ -17,6 +17,11 @@
 const ALLOWED_EMAIL_DOMAIN = '@lineworks-local.info';
 
 function doGet(e) {
+  // 移転モード（Cutover.gs）: 画面の代わりに案内を返す。プロパティが無ければ今までどおり。
+  if (isMigrated_()) {
+    return renderMigratedPage_();
+  }
+
   // ドメイン認可チェック（ベストエフォート）:
   //   WebApp は ANYONE_ANONYMOUS でデプロイしないと EXE の doPost が通らない。
   //   ANYONE_ANONYMOUS の場合 Session.getActiveUser().getEmail() は常に空文字を返す
@@ -124,6 +129,8 @@ function doPost(e) {
         ));
 
       case 'completeMailItem': {
+        // 移転モードでも、移転の前に預けた件の結果だけは記録する（Cutover.gs。移転モードでなければ影響なし）。
+        migrationWriteAllowed_ = true;
         // フラット payload を優先しつつ、args ラッパー互換のため args.result も参照する。
         // payload.status / errorMessage が "存在する" 場合は空文字列でも採用する
         // （errorMessage:"" は仕様上正常な「エラーなし」シグナル）。

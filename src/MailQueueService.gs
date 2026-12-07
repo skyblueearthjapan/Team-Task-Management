@@ -46,6 +46,7 @@
  * @returns {{ success: true, id: string } | { success: false, reason: string }}
  */
 function enqueueMailRequest(params) {
+  assertNotMigrated_();
   // mode バリデーション（仕様 §6.3）
   const VALID_MODES = ['draft', 'send'];
   const mode = params.mode || 'draft';
@@ -335,6 +336,9 @@ function previewMailBody(params) {
  * @returns {Object|null} picked レコード、または該当 pending なし時は null
  */
 function pickMailItem(exeId, outlookEmail) {
+  // 移転モード（Cutover.gs）: 何も預けない（EXE は null を「待ちなし」として扱う）。
+  if (skipBecauseMigrated_('pickMailItem')) return null;
+
   // 担当者ルーティング: outlookEmail を必須化。未指定は何もピックしない。
   var normalizedExeEmail = sanitizeEmail_(outlookEmail || '').toLowerCase();
   if (!normalizedExeEmail) {
@@ -455,6 +459,7 @@ function completeMailItem(id, result) {
  * @returns {{ success: true, newId: string } | { success: false, reason: string }}
  */
 function retryMailItem(originalId) {
+  assertNotMigrated_();
   const original = getById(SHEET_NAMES.MAIL_QUEUE, originalId);
   if (!original) {
     return { success: false, reason: 'NOT_FOUND' };
@@ -500,6 +505,7 @@ function retryMailItem(originalId) {
  * GAS TimeTrigger で日次実行する想定（トリガー登録は別途）。
  */
 function archiveOldMailQueue() {
+  if (skipBecauseMigrated_('archiveOldMailQueue')) return;
   const ARCHIVE_DAYS = 90;
   const thresholdMs  = ARCHIVE_DAYS * 24 * 60 * 60 * 1000;
   const now          = Date.now();
@@ -539,6 +545,7 @@ function archiveOldMailQueue() {
  * GAS TimeTrigger で 1 分ごとに実行する想定。
  */
 function checkExeAlive() {
+  if (skipBecauseMigrated_('checkExeAlive')) return;
   const lastHb = getSetting('LAST_HEARTBEAT_TIMESTAMP');
   if (!lastHb) return; // ハートビート未受信（EXE 未起動）
 
@@ -579,6 +586,7 @@ function checkExeAlive() {
  * @param {string} body    - メール本文
  */
 function notifyAdminOnFailure(subject, body) {
+  if (skipBecauseMigrated_('notifyAdminOnFailure')) return;
   const adminEmail = getSetting('ADMIN_EMAIL');
   if (!adminEmail) return;
 
@@ -663,6 +671,8 @@ function getMailQueueStats() {
  * @returns {{ ok: true }}
  */
 function heartbeat(hostname) {
+  // 移転モード（Cutover.gs）: 書かずに ok を返す（EXE に失敗を繰り返させない）。
+  if (isMigrated_()) return { ok: true, migrated: true };
   setSetting('LAST_HEARTBEAT_TIMESTAMP', nowIso_());
   setSetting('LAST_HEARTBEAT_HOSTNAME',  hostname || '');
   return { ok: true };
@@ -699,6 +709,7 @@ function logMailEvent_(mailQueueId, level, event, message) {
  * GAS TimeTrigger で 5 分ごとに実行する想定。
  */
 function recoverStalePicked() {
+  if (skipBecauseMigrated_('recoverStalePicked')) return;
   const timeoutMin = parseFloat(getSetting('CAS_TIMEOUT_MINUTES') || '10');
   const timeoutMs  = timeoutMin * 60 * 1000;
   const now        = Date.now();

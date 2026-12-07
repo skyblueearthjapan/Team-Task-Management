@@ -106,10 +106,24 @@ def test_writeback_production_only_and_shape(db):
     sid, data = api.writes[0]
     assert sid == PROD_SHEET
     by_range = {d["range"]: d["values"][0] for d in data}
-    assert by_range["'DailyReports'!A5:P5"][:12] == [str(new.id), "staff01", "2026-12-07", "today", 1, "2026-12-07",
+    assert by_range["'DailyReports'!A5:P5"][:12] == [str(new.id), "staff01", "2026-12-07", "today", str(new.id), "2026-12-07",
                                                     "2026-12-07", "", "", "作業", "2時間", "false"]
     assert by_range["'DailyReports'!A3:P3"][3] == "yesterday" and by_range["'DailyReports'!A3:P3"][10] == "1.5時間"
     assert by_range["'DailyReports'!A4:P4"] == [""] * 16
+
+
+def test_writeback_seq_is_unique_per_row(db):
+    # GAS は「人＋seq」で行を探す。並びの番号（人・日ごとに 1 から）を seq にすると、戻した後の直しが別の行に当たる。
+    user = make_user(db, legacy_staff_id="staff01")
+    a = _item(db, user, position=1)
+    b = _item(db, user, position=1, report_date=date(2026, 12, 8))
+    c = _item(db, user, position=1, section="prev")
+    s = make_settings(app_env="production", writeback_until="2099-01-01")
+    api = FakeSheets([[writeback.HEADER]])
+    api.settings = s
+    writeback.run(db, s, api)
+    seqs = {d["values"][0][0]: d["values"][0][4] for d in api.writes[0][1]}
+    assert seqs == {str(a.id): str(a.id), str(b.id): str(b.id), str(c.id): str(c.id)}
 
 
 def test_writeback_refuses_unexpected_header(db):
