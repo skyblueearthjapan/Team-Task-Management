@@ -199,3 +199,31 @@ def test_run_task_records_failure(session_factory, monkeypatch):
     monkeypatch.setitem(worker.TASKS, "lease_sweep", worker.Task(boom, every_minutes=1, record_always=False))
     row = worker.run_task(session_factory, "lease_sweep")
     assert row is not None and row.ok is False and "RuntimeError" in row.detail["error"]
+
+
+def test_writeback_maps_columns_by_header_name_like_production(db):
+    # 本番の DailyReports（2026-12-08 に確かめた見出し）: duration・continued が後ろに足され、間に空の見出しが 2 つある。
+    prod_header = ["id", "staffId", "reportDate", "section", "seq", "periodStart", "periodEnd", "kobanCode", "workTypeId",
+                   "detail", "linkedScheduleId", "createdAt", "updatedAt", "", "", "duration", "continued",
+                   "dailyReportSubmittedAt"]
+    user = make_user(db, legacy_staff_id="staff01")
+    new = _item(db, user, kouban="TS26179", continued=True)
+    old = _item(db, user, section="prev", hours=1.5, hours_label=None)
+    gone = _item(db, user, deleted_at=now_utc())
+    keep = ["x"] * 18
+    sheet = [prod_header, [str(old.id)] + keep[1:], [str(gone.id)] + keep[1:]]
+    s = make_settings(app_env="production", writeback_until="2099-01-01")
+    api = FakeSheets([sheet])
+    api.settings = s
+    assert writeback.run(db, s, api) == {"written": 2, "cleared": 1}
+    by_range = {d["range"]: d["values"][0] for d in api.writes[0][1]}
+    row = by_range["'DailyReports'!A4:R4"]
+    assert len(row) == 18
+    assert row[0] == str(new.id) and row[7] == "TS26179" and row[9] == "作業"
+    assert row[15] == "2時間" and row[16] == "true"          # duration・continued は P・Q 列
+    assert row[13] == "" and row[14] == ""                   # 見出しの無い列は空のまま
+    upd = by_range["'DailyReports'!A2:R2"]
+    assert upd[15] == "1.5時間" and upd[3] == "yesterday"
+    assert upd[13] == "x" and upd[14] == "x"                 # 知らない列の中身は残す
+    cleared = by_range["'DailyReports'!A3:R3"]
+    assert cleared[0] == "" and cleared[15] == "" and cleared[13] == "x"

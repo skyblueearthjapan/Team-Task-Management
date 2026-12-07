@@ -23,7 +23,15 @@ from app.timeutil import iso_jst, now_utc, parse_jst_until, ymd
 TAB = "DailyReports"
 HEADER = ["id", "staffId", "reportDate", "section", "seq", "periodStart", "periodEnd", "kobanCode", "workTypeId",
           "detail", "duration", "continued", "linkedScheduleId", "createdAt", "updatedAt", "dailyReportSubmittedAt"]
-LAST_COL = "P"
+
+
+def col_letter(n: int) -> str:
+    """1 始まりの列番号を A1 の列名にする（1→A、27→AA）。"""
+    out = ""
+    while n:
+        n, r = divmod(n - 1, 26)
+        out = chr(65 + r) + out
+    return out
 
 
 def duration_text(item: WorkItem) -> str:
@@ -57,9 +65,22 @@ def run(db: Session, settings: Settings | None = None, api: Any = None, now: dat
     from app.services.google_api import SheetsApi, a1
 
     api = api or SheetsApi.for_settings(s, db)
-    sheet = api.batch_get(sid, [a1(TAB, f"A1:{LAST_COL}")])[0]
-    if not sheet or [str(h) for h in sheet[0][:len(HEADER)]] != HEADER:
-        raise RuntimeError("DailyReports の見出しが思っていた形と違います。書き戻しを止めました")
+    sheet = api.batch_get(sid, [a1(TAB, "A1:ZZ")])[0]
+    # GAS は列を見出しの名前で探す（本番は duration・continued が後ろに足され、間に空の見出しがある）。
+    # ここも名前で列を決め、知らない列（空の見出しなど）の中身は触らない。
+    names = [str(h) for h in sheet[0]] if sheet else []
+    col = {n: i for i, n in enumerate(names) if n}
+    missing = [h for h in HEADER if h not in col]
+    if missing or names[:1] != ["id"]:
+        raise RuntimeError("DailyReports の見出しが思っていた形と違います（無い列: " + ", ".join(missing) + "）。書き戻しを止めました")
+    width = max(col[h] for h in HEADER) + 1
+    last_col = col_letter(width)
+
+    def place(values: list[Any], base: list[Any] | None) -> list[Any]:
+        out = [(base[i] if base and i < len(base) else "") for i in range(width)]
+        for name, v in zip(HEADER, values):
+            out[col[name]] = v
+        return out
     row_of = {str(r[0]): i + 1 for i, r in enumerate(sheet) if r and str(r[0] if r else "")}
     last = max((i + 1 for i, r in enumerate(sheet) if any(str(c) != "" for c in r)), default=1)
     staff = {u.id: (u.legacy_staff_id or f"u{u.id}") for u in db.scalars(select(User))}
@@ -70,15 +91,18 @@ def run(db: Session, settings: Settings | None = None, api: Any = None, now: dat
         key = str(item.id)
         if item.deleted_at is not None:
             if key in row_of:
-                data.append({"range": a1(TAB, f"A{row_of[key]}:{LAST_COL}{row_of[key]}"),
-                             "values": [[""] * len(HEADER)]})
+                r = row_of[key]
+                data.append({"range": a1(TAB, f"A{r}:{last_col}{r}"),
+                             "values": [place([""] * len(HEADER), sheet[r - 1])]})
                 cleared += 1
             continue
         row = row_of.get(key)
         if row is None:
             last += 1
             row = last
-        data.append({"range": a1(TAB, f"A{row}:{LAST_COL}{row}"), "values": [row_values(item, staff[item.user_id])]})
+        base = sheet[row - 1] if row - 1 < len(sheet) else None
+        data.append({"range": a1(TAB, f"A{row}:{last_col}{row}"),
+                     "values": [place(row_values(item, staff[item.user_id]), base)]})
         written += 1
     if data:
         api.update_values(sid, data)
