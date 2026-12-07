@@ -97,11 +97,39 @@ def _items(db: Session, user: User, report_date: date, section: str) -> list[Wor
     return mail_jobs.day_items(db, user, report_date, section)
 
 
+def carry_today_to_prev(db: Session, user: User, prev: date) -> int:
+    """前の稼働日の「本日の作業」を、その日の「前日の報告」へ 1 回だけ写す（GAS 版と同じく、前日の報告に出す）。
+
+    GAS の画面は前日の報告を日付だけで選んでいたので、本日の行が次の稼働日にそのまま出ていた。
+    工番・業務・時間・作業内容を写し、状態は「継続」にする。その日の前日の報告に行が 1 つでもあれば
+    （消した行も含む）写さない。消した行が開き直すたびに戻らないようにするため。
+    """
+    db.scalars(select(User).where(User.id == user.id).with_for_update()).one()  # 同時に開いても 1 回だけ写す
+    has_prev = db.scalar(select(func.count()).select_from(WorkItem).where(
+        WorkItem.user_id == user.id, WorkItem.report_date == prev, WorkItem.section == "prev"))
+    if has_prev:
+        return 0
+    src = db.scalars(select(WorkItem).where(
+        WorkItem.user_id == user.id, WorkItem.report_date == prev, WorkItem.section == "today",
+        WorkItem.deleted_at.is_(None)).order_by(WorkItem.position, WorkItem.created_at)).all()
+    now = now_utc()
+    for i, it in enumerate(src, start=1):
+        db.add(WorkItem(user_id=user.id, report_date=prev, section="prev", position=i, kouban=it.kouban,
+                        customer=it.customer, product=it.product, detail=it.detail, hours=it.hours,
+                        hours_label=None, continued=True,
+                        gyomu_no=it.gyomu_no if user.report_required else None,
+                        row_version=1, created_at=now, updated_at=now))
+    return len(src)
+
+
 @router.get("/api/day")
 def day(date: str | None = None, ctx: WebContext = Depends(require_web), db: Session = Depends(get_db)) -> dict:
     user = ctx.user
     d = _date_param(date, default=today_jst())
     prev = rules.previous_working_day(db, d)
+    if d == today_jst():
+        carry_today_to_prev(db, user, prev)
+        db.commit()
     today_items = _items(db, user, d, "today")
     prev_items = _items(db, user, prev, "prev")
     sub = db.scalars(select(DailySubmission).where(DailySubmission.user_id == user.id,

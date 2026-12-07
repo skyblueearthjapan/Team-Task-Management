@@ -149,10 +149,12 @@ def run_full(page: Page, label: str):
         assert page.input_value("#ed-koban") == "LW25060"
         page.fill("#ed-koban", "25041")                          # 数字だけのまま保存すると工番に直る
         page.fill("#ed-hours", "1")
+        page.select_option("#ed-gyomu", "6423")                 # 本日の作業でも業務を選べる
         page.fill("#ed-detail", "数字だけの工番で保存")
         page.click("#saveEdit")
         toast_has(page, "保存しました")
         expect(today_rows(page).last).to_contain_text("LW25041")
+        expect(today_rows(page).last).to_contain_text("6423")
     check("工番を数字だけ・全角・客先名で探す（候補・矢印・Enter・数字だけで保存）", koban_search)
 
     def validation():

@@ -468,7 +468,8 @@
       '<div class="item-num">' + (i + 1) + '</div>' +
       '<div class="item-main" role="button" tabindex="0" data-act="edit-today" data-id="' + esc(it.id) + '" aria-label="' + (i + 1) + ' 行目を直す">' + kobanLine(it) +
       '<p class="item-detail">' + esc(it.detail) + '</p>' +
-      '<div class="item-meta"><span class="tag tag-hours">' + esc(durText(it)) + '</span></div></div>' +
+      '<div class="item-meta"><span class="tag tag-hours">' + esc(durText(it)) + '</span>' +
+      (reportRequired() && gyomuText(it) ? '<span class="tag">' + esc(gyomuText(it)) + '</span>' : '') + '</div></div>' +
       '<div class="item-acts"><button class="icon-btn" data-act="copy-to-prev" data-id="' + esc(it.id) + '" aria-label="前日の報告へコピー" title="前日の報告へコピー">' + I.toPrev + '</button></div></li>';
   }
   function durField(d) {
@@ -495,6 +496,7 @@
       '<div class="f-row"><label for="ed-koban">工番</label><span class="koban-box"><input id="ed-koban" class="inp is-code" data-f="kouban" value="' + esc(d.kouban) + '" placeholder="数字だけでも探せます（例 26179）" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="koban-sug">' +
       '<ul class="koban-sug" id="koban-sug" role="listbox" hidden></ul></span>' +
       '<span class="f-hint" data-hint="koban">' + esc(kobanHint(d.kouban)) + '</span></div>' +
+      gyomuField(d, '空でもかまいません。前日の報告へコピーすると一緒に移ります') +
       durField(d) +
       '<div class="f-row"><label for="ed-detail">作業内容</label><div class="ta-wrap"><textarea id="ed-detail" class="ta" data-f="detail" maxlength="500" rows="3" placeholder="何をするか">' + esc(d.detail) + '</textarea>' +
       '<span class="count' + (len >= 500 ? ' is-over' : '') + '" data-count>' + len + ' / 500</span></div></div>' +
@@ -555,11 +557,17 @@
       '</div></div>' +
       '<div class="item-acts"><button class="icon-btn" data-act="copy-to-today" data-id="' + esc(r.id) + '" aria-label="本日の作業へコピー" title="本日の作業へコピー">' + I.toToday + '</button></div></li>';
   }
-  function editorPrev(ed) {
-    var d = ed.draft;
+  /* 業務（作業工程）の欄。日報のある部署だけ。本日の作業では空でもよく、前日の報告へコピーすると一緒に運ばれる */
+  function gyomuField(d, hint) {
+    if (!reportRequired()) return '';
     var opts = '<option value="">選んでください</option>' + S.masters.gyomu.map(function (g) {
       return '<option value="' + esc(g.no) + '"' + (d.gyomuNo === g.no ? ' selected' : '') + ' title="' + esc(g.description || '') + '">' + esc(g.no + ' ' + g.name) + '</option>';
     }).join('');
+    return '<div class="f-row"><label for="ed-gyomu">業務</label><select id="ed-gyomu" class="sel" data-f="gyomuNo">' + opts + '</select>' +
+      '<span class="f-hint">' + esc(hint) + '</span></div>';
+  }
+  function editorPrev(ed) {
+    var d = ed.draft;
     var len = (d.detail || '').length;
     return '<li class="editor" data-editor="prev" aria-label="前日の報告の入力">' +
       '<div class="f-row"><span class="f-label" id="lbl-cont">状態</span><div class="seg" role="radiogroup" aria-labelledby="lbl-cont">' +
@@ -568,8 +576,7 @@
       '<div class="f-row"><label for="ed-koban">工番</label><span class="koban-box"><input id="ed-koban" class="inp is-code" data-f="kouban" value="' + esc(d.kouban) + '" placeholder="数字だけでも探せます（例 26179）" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="koban-sug">' +
       '<ul class="koban-sug" id="koban-sug" role="listbox" hidden></ul></span>' +
       '<span class="f-hint" data-hint="koban">' + esc(kobanHint(d.kouban)) + '</span></div>' +
-      (reportRequired() ? '<div class="f-row"><label for="ed-gyomu">業務</label><select id="ed-gyomu" class="sel" data-f="gyomuNo">' + opts + '</select>' +
-      '<span class="f-hint">' + esc(S.me.user.dept || '') + 'の業務だけを出しています</span></div>' : '') +
+      gyomuField(d, (S.me.user.dept || '') + 'の業務だけを出しています') +
       '<div class="f-row"><label for="ed-hours">時間</label><div class="stepper">' +
       '<button type="button" class="icon-btn" data-act="hours-step" data-v="-0.5" aria-label="0.5 時間へらす">−</button>' +
       '<input id="ed-hours" class="inp" type="number" min="0.5" max="24" step="0.5" data-f="hours" value="' + esc(d.hours) + '">' +
@@ -978,7 +985,7 @@
     var d;
     if (id === 'new') {
       d = list === 'today'
-        ? { kouban: '', hours: 1, hoursLabel: '1時間', detail: '' }
+        ? { kouban: '', gyomuNo: '', hours: 1, hoursLabel: '1時間', detail: '' }
         : { kouban: '', gyomuNo: '', hours: reportRequired() ? 1 : '', detail: '', continued: true };
     } else {
       var it = findItem(id); if (!it) return;
@@ -1011,7 +1018,7 @@
     var body = {
       kouban: kouban || null, detail: detail, hours: h, hoursLabel: label,
       continued: ed.list === 'prev' ? !!d.continued : false,
-      gyomuNo: ed.list === 'prev' && reportRequired() ? (d.gyomuNo || null) : null
+      gyomuNo: reportRequired() ? (d.gyomuNo || null) : null
     };
     var req;
     if (ed.id === 'new') {

@@ -422,3 +422,31 @@ def test_day_gap_days(web, owner):
     assert day["prevDate"] == "2026-12-02" and day["prevKind"] == "休日"
     assert day["gapDays"] == [{"date": "2026-12-03", "kind": "休日"}]
     assert c.get("/api/day?date=2026-12-02").json()["gapDays"] == []
+
+
+def test_previous_days_today_rows_become_prev_report_once(web, owner, db):
+    # GAS 版と同じく、前の稼働日の「本日の作業」が今日の画面の「前日の報告」に出る（業務も一緒に。提出に使う）。
+    from decimal import Decimal
+
+    from app.models import WorkItem
+    from app.timeutil import now_utc
+    c, _, _ = web(owner)
+    now = now_utc()
+    prev = date(2026, 12, 5)
+    db.add(WorkItem(user_id=owner.id, report_date=prev, section="today", position=1, kouban="LW26041",
+                    customer="A社", product="搬送装置", detail="承認図作成", hours=Decimal("2"),
+                    hours_label="2時間", continued=False, gyomu_no="6423", row_version=1,
+                    created_at=now, updated_at=now))
+    db.add(WorkItem(user_id=owner.id, report_date=prev, section="today", position=2, kouban=None,
+                    detail="打合せ", hours=Decimal("1"), continued=False, row_version=1,
+                    created_at=now, updated_at=now, deleted_at=now))
+    db.commit()
+    day = c.get("/api/day").json()
+    assert [(r["kouban"], r["gyomuNo"], r["hours"], r["continued"], r["detail"]) for r in day["prev"]] == \
+        [("LW26041", "6423", 2, True, "承認図作成")]                      # 消した行は写さない
+    assert day["prevHours"] == 2
+    assert len(c.get("/api/day").json()["prev"]) == 1                      # 開き直しても増えない
+    rid = day["prev"][0]["id"]
+    assert c.delete(f"/api/items/{rid}?rowVersion=1").status_code == 204
+    assert c.get("/api/day").json()["prev"] == []                          # 消したら戻らない
+    assert c.get("/api/day?date=2026-12-08").json()["prev"] == []          # 今日でない日は写さない
