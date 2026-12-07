@@ -20,13 +20,21 @@ powershell -NoProfile -ExecutionPolicy Bypass -File desktop\build.ps1 [-Version 
 
 社員は `https://task.lineworks-local.net/install/` を開き、`TeamTask-Setup.cmd` を保存して開きます（共有フォルダには置きません）。セットアップは次のことをします。
 
-1. 証明書を CurrentUser の「信頼された発行元」と「信頼されたルート証明機関」に入れる（ファイル便を入れた PC では済んでいます）。
-2. `TeamTask.zip` を取り、`TeamTask.zip.sha256` と比べ、exe の署名を確かめる。
+1. 証明書を CurrentUser の「信頼されたルート証明機関」だけに入れる（ファイル便を入れた PC では済んでいます）。前の版のセットアップが「信頼された発行元」に入れた同じ拇印の証明書は外します。ただし、ファイル便のアプリ（ClickOnce）が入っている PC では、ファイル便が使うのでそのままにします。
+2. `TeamTask.zip` を取り、`TeamTask.zip.sha256` と比べ、中のファイルを一つずつ確かめる（下の「中身の確かめ方」）。
 3. `%LOCALAPPDATA%\Programs\TeamTask\app` に入れ、スタートメニュー・デスクトップ・スタートアップ（`--minimized`、通知領域で起動）にショートカットを作る。
 
 ## 自動の更新
 
-heartbeat の `latestVersion` が今の版より新しいと、zip を取って SHA-256 を比べ、`%LOCALAPPDATA%\Programs\TeamTask\app-new-{版}` に展開します。新しい exe の署名が有効で、署名した証明書の拇印が今の exe と同じときだけ、アプリを閉じて小さな cmd が `app` と入れ替え、起動し直します。メールの処理の途中では更新しません。`app` 以外の場所（作った直後の bin など）から動かしたアプリは更新しません。
+heartbeat の `latestVersion` が今の版より新しいと、zip を取って SHA-256 を比べ、`%LOCALAPPDATA%\Programs\TeamTask\app-new-{版}` に展開します。中身の確かめ方に合うときだけ、アプリを閉じて小さな cmd が `app` と入れ替え、起動し直します。メールの処理の途中では更新しません。`app` 以外の場所（作った直後の bin など）から動かしたアプリは更新しません。
+
+### 中身の確かめ方（自動の更新とセットアップで同じ）
+
+- zip の中は `TeamTask.exe`・`TeamTask.exe.config`・`Microsoft.Web.WebView2.Core.dll`・`Microsoft.Web.WebView2.WinForms.dll`・`WebView2Loader.dll` の 5 つだけです。ほかのファイルやフォルダーがあれば入れません。
+- `TeamTask.exe` は署名が有効で、拇印が今の exe（セットアップでは中に入っている証明書）と同じこと。
+- WebView2 の 3 つは署名が有効で、署名者に `O=Microsoft Corporation` があること。
+- `TeamTask.exe.config` は SHA-256 が exe に埋めた値と同じこと。値はビルドのとき `TeamTask.csproj` の `EmbedConfigHash` が `BuildInfo.ConfigSha256` に書きます。
+- 自動の更新では、新しい exe のファイルの版が `latestVersion` と同じで、今の版より新しいこと（古い版には戻しません）。
 
 ## PC に置くもの（`%LOCALAPPDATA%\TeamTask`）
 
@@ -44,3 +52,7 @@ heartbeat の `latestVersion` が今の版より新しいと、zip を取って 
 - `set-title` の `title` は窓のタイトル全体として使います（例 `タスク管理 — 今泉`）。
 - Outlook が閉じているときの heartbeat は Outlook を起動せず、`outlookOk` は「クラシックの Outlook が入っているか」で返します。依頼を処理するときは Outlook を起動します。
 - 送信の途中で落ちた件（CALLING のまま）は `uncertain`、Outlook に触る前に落ちた件（PREPARED のまま）は `failed` で知らせ、自動で送り直しません。
+- 宛先は 1 件ずつ `Recipients.Add` で入れ、`ResolveAll` で確かめます。`;` `,` `<` `>` や空白を含むもの、`@` が 1 つでないものは `failed` にします。
+- 送信アカウントは入れた後に読み直し、`fromEmail` と違えば送らずに `failed`（送信アカウントを設定できませんでした）にします。
+- Outlook の処理で起きた失敗は、Save/Send を始める前なら `failed`、始めた後なら下書き・送信とも `uncertain` にします。
+- 結果の報告に 409 が返ったときは、本文の `code`（または `error`）が `lease_expired_accepting` なら一度だけ送り直します。それ以外は送り直さず、送信済み・下書き済みの件は記録（journal）を残したまま、その旨を logs に書きます。

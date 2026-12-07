@@ -188,18 +188,14 @@ namespace TeamTask
             {
                 outcome = new MailOutcome { Status = "failed", Error = "宛先がありません" };
             }
+            else if (MailJob.FirstBadRecipient(job.To) is var bad && bad > 0)
+            {
+                outcome = new MailOutcome { Status = "failed", Error = "宛先の形が正しくありません（" + bad + " 件目）" };
+            }
             else
             {
-                try
-                {
-                    outcome = await _outlook.ProcessAsync(job, () => _journal.Append(job.Id, JournalState.Calling)).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    // Only reached when the journal could not be written before Save/Send, so Outlook did nothing.
-                    Log.Error("Job " + job.Id + " stopped before Outlook was called", ex);
-                    outcome = new MailOutcome { Status = "failed", Error = "PC に記録を書けなかったため、メールを作りませんでした" };
-                }
+                // ProcessAsync never throws: it turns every failure into failed (before Save/Send) or uncertain (after).
+                outcome = await _outlook.ProcessAsync(job, () => _journal.Append(job.Id, JournalState.Calling)).ConfigureAwait(false);
             }
 
             Finish(job.Id, outcome);
@@ -229,7 +225,7 @@ namespace TeamTask
         }
 
         /// <summary>Sends the stored result. <paramref name="force"/>: also when it was reported before (the VPS handed the job out again).</summary>
-        private async Task ReportAsync(JournalRecord r, CancellationToken ct, bool force = false)
+        private async Task ReportAsync(JournalRecord r, CancellationToken ct, bool force = false, bool retried = false)
         {
             if (r == null || r.Status == null || (!force && r.State != JournalState.Done)) return;
             var res = await _api.PostAsync("/api/agent/jobs/" + Uri.EscapeDataString(r.JobId) + "/result", new Dictionary<string, object>
@@ -243,9 +239,31 @@ namespace TeamTask
             {
                 _journal.Append(r.JobId, JournalState.Reported);
             }
+            else if (res.Status == 409)
+            {
+                var code = Json.Str(res.Body, "code") ?? Json.Str(res.Body, "error");
+                if (code == "lease_expired_accepting" && !retried)
+                {
+                    // The lease ran out but the VPS still takes a late result from this device: send it once more.
+                    Log.Warn("Result of job " + r.JobId + " answered 409 lease_expired_accepting; sent once more.");
+                    await ReportAsync(r, ct, force: true, retried: true).ConfigureAwait(false);
+                    return;
+                }
+                if (r.Status == "sent" || r.Status == "drafted")
+                {
+                    // Outlook did the work but the VPS does not record it: the journal line stays as the proof.
+                    Log.Warn("Job " + r.JobId + " was " + r.Status + " in Outlook (clientMailId " + r.ClientMailId
+                             + ") but the VPS refused the result (409, " + (code ?? "no code") + "); journal record kept, not retried.");
+                }
+                else
+                {
+                    Log.Warn("Result of job " + r.JobId + " refused by the VPS (409, " + (code ?? "no code") + "); not retried.");
+                }
+                _journal.Append(r.JobId, JournalState.Reported);
+            }
             else if (res.Status >= 400 && res.Status < 500 && res.Status != 408 && res.Status != 429)
             {
-                // 409 (other device / already finished), 404, 400: the VPS will never accept this result; stop retrying.
+                // 404, 400 and the like: the VPS will never accept this result; stop retrying.
                 Log.Warn("Result of job " + r.JobId + " refused by the VPS (" + res.Status + "); not retried.");
                 _journal.Append(r.JobId, JournalState.Reported);
             }

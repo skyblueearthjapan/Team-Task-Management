@@ -55,6 +55,12 @@ $buildArgs = @('build', $TestProj, '-c', 'Release', '-nologo', '-v', 'minimal')
 if ($Version) { $buildArgs += "-p:Version=$Version" }
 Invoke-Checked 'dotnet' $buildArgs
 
+# The self-update refuses a TeamTask.exe.config whose SHA-256 differs from the one embedded in the exe
+# (TeamTask.csproj target EmbedConfigHash); make sure the copied config is that very file.
+$buildInfo = Get-Content -LiteralPath (Join-Path $Desktop 'TeamTask\obj\Release\net48\BuildInfo.g.cs') -Raw
+$configHash = (Get-FileHash -LiteralPath (Join-Path $AppBin 'TeamTask.exe.config') -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($buildInfo -notmatch ('"' + $configHash + '"')) { throw 'TeamTask.exe.config does not match the hash embedded in TeamTask.exe.' }
+
 # 2. Tests (before signing).
 Step 'Tests'
 Invoke-Checked $TestExe @()

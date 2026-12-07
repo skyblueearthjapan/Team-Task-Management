@@ -115,17 +115,35 @@ if ($cert.Thumbprint -ne $Thumbprint -or $cert.HasPrivateKey) {
     return
 }
 
-# 2. Trusted Publishers (no confirmation screen).
-try {
-    if (Test-Installed 'TrustedPublisher') {
-        Say '・信頼された発行元：既に入っています。'
-    } else {
-        Add-ToStore 'TrustedPublisher' $cert
-        Say '・信頼された発行元：入れました。'
+# 2. This app needs the certificate in Trusted Root only. An earlier version of this setup also put it in Trusted
+#    Publishers; take that out again (this thumbprint only) unless the file-transfer app (ClickOnce), which needs
+#    it, is installed.
+function Test-FileTransferInstalled {
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+    if (-not (Test-Path -LiteralPath $key)) { return $false }
+    foreach ($k in Get-ChildItem -LiteralPath $key -ErrorAction SilentlyContinue) {
+        $u = (Get-ItemProperty -LiteralPath $k.PSPath -ErrorAction SilentlyContinue).UninstallString
+        if ($u -and $u -like '*Lwft.Desktop.application*') { return $true }
     }
-} catch {
-    Stop-Setup '証明書を「信頼された発行元」に入れられませんでした。'
-    return
+    return $false
+}
+if (Test-Installed 'TrustedPublisher') {
+    if (Test-FileTransferInstalled) {
+        Say '・信頼された発行元：ファイル便のアプリが使うため、そのままにします。'
+    } else {
+        try {
+            $store = New-Object System.Security.Cryptography.X509Certificates.X509Store('TrustedPublisher', 'CurrentUser')
+            $store.Open('ReadWrite')
+            try {
+                foreach ($c in @($store.Certificates.Find('FindByThumbprint', $Thumbprint, $false))) {
+                    if ($c.Thumbprint -eq $Thumbprint) { $store.Remove($c) }
+                }
+            } finally { $store.Close() }
+            Say '・信頼された発行元：前のセットアップが入れた証明書を外しました（このアプリには要りません）。'
+        } catch {
+            Say '・信頼された発行元：前のセットアップが入れた証明書を外せませんでした（このまま続けます）。' 'Yellow'
+        }
+    }
 }
 
 # 3. Trusted Root (Windows asks the person; only [Yes] continues).
@@ -178,9 +196,42 @@ try {
     Stop-Setup 'アプリを展開できませんでした。'
     return
 }
-$sig = Get-AuthenticodeSignature -LiteralPath (Join-Path $stage 'TeamTask.exe')
-if ($sig.Status -ne 'Valid' -or -not $sig.SignerCertificate -or $sig.SignerCertificate.Thumbprint -ne $Thumbprint) {
-    Stop-Setup 'アプリの署名が正しくありません。ここで止めます。'
+# Every file is checked: exactly these names and nothing else; TeamTask.exe signed with the certificate in this file;
+# the WebView2 files signed by Microsoft; TeamTask.exe.config the one built with this exe (its SHA-256 is inside the
+# signed exe, read from a copy of the bytes so the file is not locked).
+$PackageFiles = @('TeamTask.exe', 'TeamTask.exe.config', 'Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll')
+$MicrosoftFiles = @('Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll')
+function Test-Package {
+    $items = @(Get-ChildItem -LiteralPath $stage -Recurse -Force)
+    if ($items.Count -ne $PackageFiles.Count) { return 'ファイルの数が違います' }
+    foreach ($i in $items) {
+        if ($i.PSIsContainer -or $PackageFiles -notcontains $i.Name) { return "知らないファイルがあります（$($i.Name)）" }
+    }
+    foreach ($name in $PackageFiles) {
+        if (-not (Test-Path -LiteralPath (Join-Path $stage $name) -PathType Leaf)) { return "$name がありません" }
+    }
+    $exe = Join-Path $stage 'TeamTask.exe'
+    $sig = Get-AuthenticodeSignature -LiteralPath $exe
+    if ($sig.Status -ne 'Valid' -or -not $sig.SignerCertificate -or $sig.SignerCertificate.Thumbprint -ne $cert.Thumbprint) { return 'TeamTask.exe の署名が正しくありません' }
+    foreach ($name in $MicrosoftFiles) {
+        $s = Get-AuthenticodeSignature -LiteralPath (Join-Path $stage $name)
+        $rdns = if ($s.SignerCertificate) { @($s.SignerCertificate.SubjectName.Format($true) -split "`r?`n" | ForEach-Object { $_.Trim() }) } else { @() }
+        if ($s.Status -ne 'Valid' -or $rdns -cnotcontains 'O=Microsoft Corporation') { return "$name の署名が正しくありません" }
+    }
+    try {
+        $asm = [Reflection.Assembly]::ReflectionOnlyLoad([IO.File]::ReadAllBytes($exe))
+        $want = [string]$asm.GetType('TeamTask.BuildInfo', $true).GetField('ConfigSha256').GetRawConstantValue()
+    } catch {
+        return 'TeamTask.exe から設定ファイルの印を読めませんでした'
+    }
+    $have = (Get-FileHash -LiteralPath (Join-Path $stage 'TeamTask.exe.config') -Algorithm SHA256).Hash
+    if (-not $want -or $have -ne $want) { return 'TeamTask.exe.config が作ったときのものと違います' }
+    return $null
+}
+$problem = Test-Package
+if ($problem) {
+    Stop-Setup "アプリのファイルが正しくありません（$problem）。ここで止めます。"
+    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
     return
 }
 Say '・アプリ：ダウンロードして確かめました。'
