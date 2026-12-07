@@ -131,7 +131,8 @@ def auth_check(request: Request, db: Session = Depends(get_db)) -> Response:
 
 @router.get("/auth/no-session")
 def auth_no_session() -> HTMLResponse:
-    return no_session_page(200)
+    # 401 のまま返す: PC のアプリは画面の読み込みが 401 なら、端末の合い言葉で新しいセッションを取り直す。
+    return no_session_page(401)
 
 
 @router.post("/api/agent/heartbeat")

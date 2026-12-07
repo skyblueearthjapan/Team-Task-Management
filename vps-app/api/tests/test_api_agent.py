@@ -252,3 +252,10 @@ def test_failed_registration_is_audited(client, db, owner):
     assert res.status_code == 400
     row = db.scalars(select(AuditLog).where(AuditLog.action == "device_register_failed")).one()
     assert row.actor == "ip:203.0.113.5" and row.target == "PC-X" and "ZZZZ" not in str(row.detail)
+
+
+def test_no_session_page_is_401_so_the_desktop_app_reauthenticates(client):
+    # nginx は /app/ でセッションが無いとこの頁を返す。PC のアプリは読み込みが 401 のときだけ取り直すので、200 にしない。
+    r = client.get("/auth/no-session")
+    assert r.status_code == 401
+    assert "PC のアプリから開いてください" in r.text

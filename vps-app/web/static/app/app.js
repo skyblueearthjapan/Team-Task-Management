@@ -321,6 +321,17 @@
   }
   function showGate() {
     if (S.phase === 'gate') return;
+    /* PC のアプリの中でセッションが切れたら、頁を読み直す。読み直しが 401 になると、
+       アプリが端末の合い言葉で新しいセッションを取り直す（1 分に 1 回まで）。 */
+    if (window.chrome && window.chrome.webview) {
+      var last = 0;
+      try { last = Number(sessionStorage.getItem('tt-reauth') || 0); } catch (e) { /* 使えなくても読み直す */ }
+      if (Date.now() - last > 60000) {
+        try { sessionStorage.setItem('tt-reauth', String(Date.now())); } catch (e) { /* 同上 */ }
+        location.reload();
+        return;
+      }
+    }
     S.phase = 'gate'; clearTimeout(pollTimer); render();
   }
 
