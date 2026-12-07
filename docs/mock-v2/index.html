@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>タスク管理 新デザイン見本 v2</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="stage">
+  <header class="stage-bar">
+    <div class="stage-title">タスク管理 新デザイン見本 <small>v2・見本データ</small></div>
+
+    <div class="stage-group">
+      <span class="stage-label" id="lbl-size">窓の大きさ</span>
+      <div class="stage-seg" role="radiogroup" aria-labelledby="lbl-size" id="sizeSeg">
+        <button type="button" role="radio" data-size="664x880">664 × 880</button>
+        <button type="button" role="radio" data-size="600x640">600 × 640（最小）</button>
+      </div>
+    </div>
+
+    <button type="button" class="stage-btn" id="debugToggle" aria-expanded="false" aria-controls="debug">見本の操作</button>
+  </header>
+
+  <p class="stage-note">作業日報の提出と、本日の作業報告メールだけに絞った見本です（LINEWORKS デザイン）。</p>
+
+  <main class="stage-main">
+    <div class="win-wrap" id="winWrap">
+      <div class="win" id="win" role="application" aria-label="タスク管理（見本の窓）">
+        <div class="win-titlebar">
+          <span class="win-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><rect width="16" height="16" rx="3" fill="#1556b0"/><path d="M4 8.3l2.6 2.5L12 5.4" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><rect x="3" y="13" width="5" height="1.4" fill="#e2382f"/></svg></span>
+          <span class="win-title" id="winTitle">タスク管理 — 今泉</span>
+          <span class="win-ctl" aria-hidden="true"><i>&#8211;</i><i>&#9633;</i><i>&#10005;</i></span>
+        </div>
+        <div class="app" id="app"></div>
+      </div>
+    </div>
+
+    <aside class="debug" id="debug" hidden aria-label="見本の操作">
+      <h2>見本の操作</h2>
+      <p class="debug-note">本番の画面にはありません。見本の動きを切り替えるためのものです。</p>
+
+      <label class="debug-row">
+        <span>見る人</span>
+        <select id="dbg-user">
+          <option value="imaizumi">今泉（機械設計・日報あり）</option>
+          <option value="morishita">森下（在庫管理・メールだけ）</option>
+        </select>
+      </label>
+      <label class="debug-row">
+        <span>会社カレンダー</span>
+        <select id="dbg-scen">
+          <option value="a">12/5 は出勤土曜（既定）</option>
+          <option value="b">12/5 は休日 → 前日は 12/4 (金)</option>
+          <option value="c">12/5 休日・12/4 祝日 → 前日は 12/3 (木)</option>
+        </select>
+      </label>
+      <label class="debug-check"><input type="checkbox" id="dbg-submitFail"> 日報の提出を失敗させる</label>
+      <label class="debug-check"><input type="checkbox" id="dbg-mailFail"> メールの処理を失敗させる</label>
+      <label class="debug-check"><input type="checkbox" id="dbg-serverNG"> サーバーとの接続を切る</label>
+      <label class="debug-check"><input type="checkbox" id="dbg-outlookNG"> Outlook を止める</label>
+
+      <div class="debug-btns">
+        <button type="button" data-dbg="empty">本日の作業を空にする</button>
+        <button type="button" data-dbg="register">登録画面を開く</button>
+        <button type="button" data-dbg="reset">データを最初に戻す</button>
+      </div>
+    </aside>
+  </main>
+</div>
+<div id="announcer" class="sr-only" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>
