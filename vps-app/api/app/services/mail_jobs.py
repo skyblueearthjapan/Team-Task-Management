@@ -3,6 +3,8 @@
 - 件名・本文は依頼の時点で作る（app/mailbody.py）。再送はその時点で作り直す。
 - claim は本人の pending を古い順に 1 件、SELECT … FOR UPDATE SKIP LOCKED で claimed にする。
 - 預かり期限（lease）切れ: mode=draft は pending に戻す。mode=send は戻さず uncertain（二重送信を防ぐ）。
+  その後、管理者が決める前に同じ端末から結果が届けば受ける（mail_events に late_result を残す）。
+- 再送（画面・管理画面）は、前の宛先のうち今も宛先に選べる人（is_recipient・active）にだけ送る。
 """
 from __future__ import annotations
 
@@ -13,11 +15,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import rules
+from app.config import Settings
 from app.mailbody import MailLine, build_mail_body, build_subject
 from app.models import Device, MailEvent, MailJob, User, WorkItem
 from app.timeutil import now_utc
 
 LEASE_SECONDS = 300
+STAGING_PREFIX = "【ステージング】"
 
 
 def recipients(db: Session, user: User) -> list[User]:
@@ -61,14 +65,32 @@ def add_event(db: Session, job_id: uuid.UUID | None, event: str, message: str = 
     db.add(MailEvent(mail_job_id=job_id, at=now_utc(), level=level, event=event, message=message[:2000]))
 
 
+def still_allowed(db: Session, user: User, addresses: list[str]) -> list[str]:
+    """再送の宛先: 前の宛先のうち、今も宛先に選べる人（is_recipient かつ active）だけ。"""
+    allowed = {u.email.lower(): u.email for u in recipients(db, user)}
+    out: list[str] = []
+    for a in addresses or []:
+        email = allowed.get(str(a or "").strip().lower())
+        if email and email not in out:
+            out.append(email)
+    return out
+
+
 def create_job(db: Session, user: User, day: date, mode: str, to: list[str], key: uuid.UUID,
-               previous_id: uuid.UUID | None = None) -> MailJob:
+               previous_id: uuid.UUID | None = None, settings: Settings | None = None) -> MailJob:
+    """settings を渡し、それが production でなければ、すぐ送るを下書きに変え、件名に【ステージング】を付ける。"""
     subject, body = build_mail(db, user, day)
+    note = ""
+    if settings is not None and not settings.is_production:
+        if mode == "send":
+            note = "（ステージングのため下書きにしました）"
+        mode = "draft"
+        subject = STAGING_PREFIX + subject
     job = MailJob(user_id=user.id, report_date=day, mode=mode, to_addresses=list(to), subject=subject, body=body,
                   status="pending", attempts=0, previous_id=previous_id, idempotency_key=key, created_at=now_utc())
     db.add(job)
     db.flush()
-    add_event(db, job.id, "queued", f"mode={mode} to={len(to)}")
+    add_event(db, job.id, "queued", f"mode={mode} to={len(to)}{note}")
     return job
 
 
@@ -107,6 +129,17 @@ def apply_result(db: Session, job: MailJob, device: Device, status: str, error: 
         return True
     if job.status == status and job.claimed_device_id == device.id:
         return True  # 同じ結果の再送（冪等）
+    if (job.status == "uncertain" and job.claimed_device_id == device.id and job.processed_at is None
+            and status in ("drafted", "sent", "failed")):
+        # 預かり期限が切れて uncertain にした後に、同じ端末から結果が届いた（管理者はまだ決めていない）。
+        # 管理者が決めると sent・failed に変わるので、ここには来ない。端末が自分で uncertain と返した件は processed_at がある。
+        job.status = status
+        job.error = (error or None) if status == "failed" else None
+        job.client_mail_id = client_mail_id or job.client_mail_id
+        job.processed_at = now_utc()
+        add_event(db, job.id, "late_result", f"預かり期限の後に結果が届きました: {status}" + (f"（{error}）" if error else ""),
+                  "error" if status == "failed" else "warn")
+        return True
     return False
 
 

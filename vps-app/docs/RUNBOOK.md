@@ -59,8 +59,10 @@ PC のアプリの配布物（`TeamTask.zip`・`TeamTask.zip.sha256`・`version.
 ```sh
 TAG=$(git rev-parse --short HEAD)
 ssh lineworks-vps-user 'grep -E "^APP_IMAGE_TAG=" /opt/teamtask/.env; sg docker -c "docker image ls teamtask-app"'   # 今のタグを控える
-ssh lineworks-vps-user "test \"\$(hostname)\" = srv1508169 || exit 9; cd /opt/teamtask && sed -i 's/^APP_IMAGE_TAG=.*/APP_IMAGE_TAG=$TAG/' .env && sg docker -c 'docker compose build api' && sg docker -c 'docker compose up -d' && sg docker -c 'docker compose ps'"
+ssh lineworks-vps-user "test \"\$(hostname)\" = srv1508169 || exit 9; cd /opt/teamtask && sed -i 's/^APP_IMAGE_TAG=.*/APP_IMAGE_TAG=$TAG/' .env && sg docker -c 'docker compose up -d --build' && sg docker -c 'docker compose ps'"
 ```
+
+- 必ず `up -d --build` で上げます。api と worker は同じイメージ（`teamtask-app:<タグ>`）で、どちらにも `build` を書いてあります。`build api` だけや `--build` なしで上げると、worker が古い版のまま残ることがあります。
 
 - api は起動のたびに `alembic upgrade head` を流します。DB の構成とアプリの版は一緒に出します。
 - 設定が欠けている・危ない組み合わせ（例: staging で `NIPPO_SUBMIT_ENABLED=true` と本物の送り先）のときは、api と worker は起動しません。
@@ -83,7 +85,7 @@ ssh lineworks-vps-user "test \"\$(hostname)\" = srv1508169 || exit 9; cd /opt/te
 
 ## 移行（GAS → VPS）
 
-先に `master_sync` を 1 回動かしておきます（Staff の作業員コードを作業員マスタと突き合わせるため）。移行の道具はイメージに入っていないので、付けて動かします。
+先に `master_sync` を 1 回動かしておきます（Staff の作業員コードを作業員マスタと突き合わせ、行の受注先・品名を工番マスタから入れるため）。工番マスタ（`m_koban`）が空なら移行の道具は止まります。わざと空のまま進めるときだけ `--allow-empty-master` を付けます。移行の道具はイメージに入っていないので、付けて動かします。
 
 ```sh
 cd /opt/teamtask
@@ -95,6 +97,9 @@ sg docker -c "docker compose run --rm -e PYTHONPATH=/app -v /opt/teamtask/tools:
 - `problems` が 1 件でもあれば止まります（終了コード 2）。移行先の表に行があるときも止まります。
 - 終わりに照合（社員×日の件数、提出済みの件数、メールの状態ごとの件数）を出します。入れた後の件数が合わなければ終了コード 1 です。
 - GAS で未処理（pending）のメールは failed、処理の途中（picked）は uncertain で入れます。VPS が送り直さないためです。切り替えの前に GAS のキューを空にしておきます。
+- GAS は「前日の報告」を日付だけで選んでいたので、本日の行（日付 X）ごとに前日の報告の行（日付 X、`legacy_id` は `<id>#prev`）も作ります。時間・継続・提出済みの印はその行へ移します。同じ人・同じ日に同じ工番と作業内容の前日の行があれば作りません。件数は照合の `work_items_prev_copies` に出ます。
+- Staff に無い社員の行・メールは、無効で宛先に入らない仮の社員（`placeholder_users`）に付けて移します。MailQueue と MailQueue_Archive で id が重なれば、終わった状態の方を残します（`notes` に出ます）。
+- Staff の `active`・`reportRequired` は TRUE のときだけ真です（GAS と同じ）。空欄の社員は無効で入ります。
 
 ## ロールバック
 

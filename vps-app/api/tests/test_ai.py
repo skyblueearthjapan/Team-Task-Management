@@ -88,7 +88,31 @@ def test_rate_limit_per_user(web, owner, ai_on):
     assert c.post("/api/ai/parse", json={"text": "a", "section": "today"}).status_code == 200
     assert c.post("/api/ai/parse", json={"text": "a", "section": "today"}).status_code == 200
     res = c.post("/api/ai/parse", json={"text": "a", "section": "today"})
-    assert res.status_code == 429
+    assert res.status_code == 429 and res.json() == {"error": "rate_limited"}
+
+
+def test_daily_cap(web, owner, ai_on, settings_holder, db, monkeypatch):
+    from datetime import datetime, timedelta
+
+    from app.models import AuditLog
+    from app.timeutil import JST
+
+    noon = datetime(2026, 12, 7, 12, 0, tzinfo=JST)
+    monkeypatch.setattr(ai, "now_utc", lambda: noon)
+    ai_on(FakeMessages({"entries": []}))
+    settings_holder["s"] = make_settings(anthropic_api_key="sk-test", ai_rate_per_min=100, ai_daily_cap=3)
+    # 同じ日（JST）の朝に 2 回。前の日の夜の分は数えない
+    db.add_all([AuditLog(at=noon - timedelta(hours=3), actor=f"user:{owner.id}", action="ai_parse", target="today"),
+                AuditLog(at=noon - timedelta(hours=3), actor=f"user:{owner.id}", action="ai_parse", target="today"),
+                AuditLog(at=noon - timedelta(hours=13), actor=f"user:{owner.id}", action="ai_parse", target="")])
+    db.commit()
+    c, _, _ = web(owner)
+    first = c.post("/api/ai/parse", json={"text": "a", "section": "today"})
+    second = c.post("/api/ai/parse", json={"text": "a", "section": "today"})
+    assert first.status_code == 200
+    assert second.status_code == 429 and second.json() == {"error": "daily_limit"}
+    count = db.query(AuditLog).filter(AuditLog.action == "ai_parse").count()
+    assert count == 4  # 断った回は記録しない
 
 
 def test_api_errors_and_refusal_are_502(web, owner, ai_on):

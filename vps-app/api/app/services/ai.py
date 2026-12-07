@@ -4,23 +4,24 @@
 - 入力: 自由文・本日の日付・本人の部署・工番マスタ（工番・受注先・品名の上位 300 件）。
 - 出力は output_config.format（json_schema）で JSON に固定する。工番はマスタにあるものだけ採用し、
   無ければ空にして unrecognized に入れる。時間は 0.5 刻みに丸める。
-- 1 人 1 分 AI_RATE_PER_MIN 回まで（audit_log の action='ai_parse' を数える）。
+- 1 人 1 分 AI_RATE_PER_MIN 回・1 日 AI_DAILY_CAP 回まで（audit_log の action='ai_parse' を数える。
+  数えて記録するまでを社員ごとの advisory lock の中で行う）。
 """
 from __future__ import annotations
 
 import json
 import logging
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Callable
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app import rules
 from app.config import Settings
 from app.models import AuditLog, MKoban, User
-from app.timeutil import now_utc
+from app.timeutil import JST, now_utc
 
 log = logging.getLogger(__name__)
 
@@ -83,12 +84,34 @@ def _client(settings: Settings) -> Any:
     return anthropic.Anthropic(api_key=settings.anthropic_api_key, timeout=30.0, max_retries=1)
 
 
-def check_rate(db: Session, user: User, settings: Settings) -> None:
-    since = now_utc() - timedelta(minutes=1)
-    count = db.scalar(select(func.count()).select_from(AuditLog).where(
-        AuditLog.action == "ai_parse", AuditLog.actor == f"user:{user.id}", AuditLog.at >= since))
-    if int(count or 0) >= settings.ai_rate_per_min:
-        raise AiRateLimited()
+RATE_LOCK_CLASS = 7301  # pg_advisory_xact_lock(class, user_id) の class（ほかの用途と重ねない）
+
+
+def _count_since(db: Session, user: User, since: Any) -> int:
+    return int(db.scalar(select(func.count()).select_from(AuditLog).where(
+        AuditLog.action == "ai_parse", AuditLog.actor == f"user:{user.id}", AuditLog.at >= since)) or 0)
+
+
+def check_and_record(db: Session, user: User, section: str | None, chars: int, settings: Settings) -> None:
+    """回数を数えて記録するまでを 1 つのトランザクションで行う（同じ人の同時の呼び出しを並ばせる）。commit する。
+
+    PostgreSQL では pg_advisory_xact_lock で社員ごとに並ばせる（commit で外れる）。SQLite では何もしない。
+    1 分に AI_RATE_PER_MIN 回、1 日（JST）に AI_DAILY_CAP 回まで。
+    """
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(:c, :u)"), {"c": RATE_LOCK_CLASS, "u": user.id})
+    now = now_utc()
+    try:
+        if _count_since(db, user, now - timedelta(minutes=1)) >= settings.ai_rate_per_min:
+            raise AiRateLimited("minute")
+        day_start = datetime.combine(now.astimezone(JST).date(), time.min, tzinfo=JST)
+        if _count_since(db, user, day_start) >= settings.ai_daily_cap:
+            raise AiRateLimited("day")
+    except AiRateLimited:
+        db.rollback()
+        raise
+    db.add(AuditLog(at=now, actor=f"user:{user.id}", action="ai_parse", target=section, detail={"chars": chars}))
+    db.commit()
 
 
 def round_half(value: Any) -> float | None:
@@ -113,10 +136,7 @@ def _master(db: Session) -> list[MKoban]:
 def parse(db: Session, user: User, text: str, section: str | None, today: date, settings: Settings) -> dict[str, Any]:
     if not settings.ai_enabled:
         raise AiDisabled()
-    check_rate(db, user, settings)
-    db.add(AuditLog(at=now_utc(), actor=f"user:{user.id}", action="ai_parse", target=section,
-                    detail={"chars": len(text)}))
-    db.commit()
+    check_and_record(db, user, section, len(text), settings)
 
     masters = _master(db)
     by_code = {m.code: m for m in db.scalars(select(MKoban))}

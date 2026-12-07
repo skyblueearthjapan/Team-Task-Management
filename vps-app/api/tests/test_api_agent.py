@@ -206,8 +206,49 @@ def test_lease_sweep_draft_back_send_uncertain(client, db, owner):
     db.refresh(send)
     assert draft.status == "pending" and draft.claimed_device_id is None
     assert send.status == "uncertain" and send.error
-    # 期限の後に届いた結果は受けない（送信の件は人が確かめる）
-    res = client.post(f"/api/agent/jobs/{send.id}/result", json={"status": "sent"}, headers=bearer(token))
-    assert res.status_code == 409
     # 期限の前なら何もしない
     assert mail_jobs.lease_sweep(db, now_utc()) == {"requeued": 0, "uncertain": 0}
+
+
+def test_late_result_after_lease_expiry_is_accepted_from_same_device(client, db, owner):
+    """lease 切れで uncertain にした後、管理者が決める前に同じ端末から届いた結果は受ける（200）。"""
+    sent, failed, other, decided = queue(db, owner, mode="send", n=4)
+    t1 = register_device(client, db, owner)
+    t2 = register_device(client, db, owner)
+    for _ in range(4):
+        client.post("/api/agent/claim", json={}, headers=bearer(t1))
+    mail_jobs.lease_sweep(db, now_utc() + timedelta(seconds=301))
+    decided.status, decided.processed_at = "sent", now_utc()  # 管理者が「送れていた」に決めた
+    db.commit()
+
+    res = client.post(f"/api/agent/jobs/{sent.id}/result", json={"status": "sent", "clientMailId": "m"},
+                      headers=bearer(t1))
+    assert res.status_code == 200 and res.json()["status"] == "sent"
+    res = client.post(f"/api/agent/jobs/{failed.id}/result", json={"status": "failed", "error": "x"},
+                      headers=bearer(t1))
+    assert res.status_code == 200
+    # 違う端末からは受けない
+    res = client.post(f"/api/agent/jobs/{other.id}/result", json={"status": "sent"}, headers=bearer(t2))
+    assert res.status_code == 409 and res.json()["code"] == "other_device"
+    # 管理者が決めた後は受けない
+    res = client.post(f"/api/agent/jobs/{decided.id}/result", json={"status": "failed"}, headers=bearer(t1))
+    assert res.status_code == 409 and res.json() == {"error": "conflict", "code": "already_finished",
+                                                     "status": "sent"}
+    db.expire_all()
+    assert db.get(MailJob, sent.id).status == "sent" and db.get(MailJob, sent.id).error is None
+    assert db.get(MailJob, failed.id).status == "failed" and db.get(MailJob, failed.id).error == "x"
+    events = [e.event for e in db.scalars(select(MailEvent).where(MailEvent.mail_job_id == sent.id))]
+    assert events[-1] == "late_result"
+    # 同じ結果の再送は 200 のまま
+    assert client.post(f"/api/agent/jobs/{sent.id}/result", json={"status": "sent"},
+                       headers=bearer(t1)).status_code == 200
+
+
+def test_failed_registration_is_audited(client, db, owner):
+    from app.models import AuditLog
+
+    res = client.post("/api/device/register", json={"code": "ZZZZZZZZ", "machineName": "PC-X"},
+                      headers={"X-Real-IP": "203.0.113.5"})
+    assert res.status_code == 400
+    row = db.scalars(select(AuditLog).where(AuditLog.action == "device_register_failed")).one()
+    assert row.actor == "ip:203.0.113.5" and row.target == "PC-X" and "ZZZZ" not in str(row.detail)

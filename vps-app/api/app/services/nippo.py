@@ -36,6 +36,9 @@ log = logging.getLogger(__name__)
 
 SUBMIT_PATH = "/api/integrations/submissions"
 SEND_TIMEOUT = 10.0
+# その場で送る間（画面の提出・管理画面の再送）、worker の再試行に拾わせない時間（時間切れ＋余裕）
+SYNC_HOLD = timedelta(seconds=SEND_TIMEOUT + 20)
+REMARK_MAX = 1000  # 受け口の備考の上限（sagyo-nippo-app の validation.REMARK_MAX）
 RETRY_DELAYS = (timedelta(minutes=1), timedelta(minutes=5), timedelta(minutes=15), timedelta(minutes=60))
 
 # 試験で差し替える: (url, json, headers, timeout) → httpx.Response に似たもの
@@ -201,6 +204,34 @@ def _retry_with_gyomu_id(db: Session, sub: DailySubmission, errors: list) -> boo
     # 本文が変わるので冪等キーを新しくする（受け口は 400 のキーを残さないので同じでもよいが、明示する）
     sub.idempotency_key = uuid.uuid4()
     return True
+
+
+def is_validation_failure(sub: DailySubmission) -> bool:
+    """作業日報アプリが内容を受け付けなかった（400）提出。同じ内容で送り直しても通らない。"""
+    resp = sub.response if isinstance(sub.response, dict) else {}
+    return sub.status == "failed" and resp.get("status") == 400
+
+
+def resend_blocker(db: Session, sub: DailySubmission) -> str | None:
+    """管理画面の再送を止める理由（無ければ None）。対象の行に FOR UPDATE をかける（commit まで持つ）。"""
+    if is_validation_failure(sub):
+        return "作業日報アプリが内容を受け付けなかった提出（400）は再送できません。社員が行を直して、もう一度提出します。"
+    ids = [uuid.UUID(i) for i in (sub.payload or {}).get("itemIds") or []]
+    if not ids:
+        return "この提出には行がありません。"
+    items = {i.id: i for i in db.scalars(
+        select(WorkItem).where(WorkItem.id.in_(ids)).with_for_update().execution_options(populate_existing=True))}
+    for iid in ids:
+        item = items.get(iid)
+        if item is None or item.deleted_at is not None:
+            return "この提出の行が削除されています。社員がもう一度提出します。"
+        if item.submitted_at is not None:
+            return "この提出の行は、すでに作業日報アプリへ提出済みです（二重に入るため再送しません）。"
+        if item.submission_id != sub.id:
+            return "この提出の行は、社員がやり直した別の提出に入っています（二重に入るため再送しません）。"
+        if sub.status == "failed" and item.updated_at > sub.created_at:
+            return "失敗の後に行が直されています。古い内容で送らないよう、社員がもう一度提出します。"
+    return None
 
 
 def retry_due(db: Session, now: datetime | None = None, settings: Settings | None = None) -> dict:
