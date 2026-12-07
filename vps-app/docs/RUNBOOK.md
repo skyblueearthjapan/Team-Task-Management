@@ -126,7 +126,7 @@ sg docker -c "docker compose start api worker"
 
 ### GAS 版へ戻す（`WRITEBACK_UNTIL` まで）
 
-毎時の書き戻しで、DailyReports は最大 1 時間前の状態です。PC のアプリを止め、GAS 版のトリガーと EXE を戻します。書き戻しの結果は `job_runs` 表（`job='writeback'`）で確かめます。
+毎時の書き戻しで、DailyReports は最大 1 時間前の状態です。PC のアプリを止め、GAS 版のトリガーと EXE を戻します。書き戻しの結果は `job_runs` 表（`job='writeback'`）で確かめます。手順（移転モードの解除、書き戻さない MailQueue と移した行の扱い）は `docs/cutover-runbook.md` の C 章です。
 
 ## バックアップ
 

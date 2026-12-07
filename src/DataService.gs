@@ -64,6 +64,7 @@ function getById(sheetName, id, idColumn) {
  * @throws {Error} シートが存在しない場合
  */
 function appendRow(sheetName, record) {
+  assertWritable_();
   return appendRow_(sheetName, record);
 }
 
@@ -80,6 +81,7 @@ function appendRow(sheetName, record) {
  * @throws {Error} シートが存在しない場合
  */
 function updateRow(sheetName, id, updates, idColumn) {
+  assertWritable_();
   return updateRow_(sheetName, id, updates, idColumn);
 }
 
@@ -93,6 +95,7 @@ function updateRow(sheetName, id, updates, idColumn) {
  * @throws {Error} シートが存在しない場合
  */
 function deleteRow(sheetName, id, idColumn) {
+  assertWritable_();
   const col = idColumn || 'id';
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(sheetName);
@@ -200,6 +203,7 @@ function findRowIndex_(sheet, idColumn, idValue) {
  * @returns {string} record.id
  */
 function appendRow_(sheetName, record) {
+  assertWritable_();
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(sheetName);
   if (!sheet) throw new Error('DataService.appendRow_: Sheet not found: ' + sheetName);
@@ -241,6 +245,7 @@ function appendRow_(sheetName, record) {
  * @returns {boolean}
  */
 function updateRow_(sheetName, id, updates, idColumn) {
+  assertWritable_();
   const col = idColumn || 'id';
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(sheetName);
@@ -388,6 +393,7 @@ function getSchedules(startDate, endDate) {
  * @returns {string} 生成された id、または既存重複の id
  */
 function createSchedule(record) {
+  assertNotMigrated_();
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
@@ -420,6 +426,7 @@ function createSchedule(record) {
  * @returns {boolean}
  */
 function updateSchedule(id, updates) {
+  assertNotMigrated_();
   return updateRow_(SHEET_NAMES.SCHEDULES, id, updates);
 }
 
@@ -430,6 +437,7 @@ function updateSchedule(id, updates) {
  * @returns {boolean}
  */
 function deleteSchedule(id) {
+  assertNotMigrated_();
   return deleteRow(SHEET_NAMES.SCHEDULES, id);
 }
 
@@ -466,6 +474,7 @@ function getDailyReports(staffId, reportDate) {
  * @returns {string|boolean} 新規追加: 生成 id / 更新: true
  */
 function upsertDailyReport(record) {
+  assertNotMigrated_();
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
@@ -576,6 +585,7 @@ function getSetting(key) {
  * @returns {boolean}
  */
 function setSetting(key, value) {
+  assertNotMigrated_();
   return updateRow_(SHEET_NAMES.SETTINGS, key, { value: value }, 'key');
 }
 
@@ -602,6 +612,7 @@ function setSetting(key, value) {
  * @returns {number} 削除した行数
  */
 function deleteDailyReportsByScheduleId(scheduleId) {
+  assertNotMigrated_();
   if (!scheduleId) return 0;
   var rows = listAll(SHEET_NAMES.DAILY_REPORTS).filter(function (r) {
     return String(r.linkedScheduleId || '') === String(scheduleId);
@@ -614,6 +625,7 @@ function deleteDailyReportsByScheduleId(scheduleId) {
 }
 
 function deleteDailyReportBySeq(staffId, reportDate, section, seq) {
+  assertNotMigrated_();
   // 後方互換: 3番目が数値・4番目が 'today'/'prev' の場合は旧順扱い
   if (seq === 'today' || seq === 'prev' ||
       (!isNaN(parseFloat(section)) && (seq === undefined || seq === null || seq === ''))) {

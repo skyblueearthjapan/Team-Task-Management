@@ -35,8 +35,10 @@ def duration_text(item: WorkItem) -> str:
 
 
 def row_values(item: WorkItem, staff_id: str) -> list[Any]:
+    # seq は GAS で「人＋seq」だけで行を探す鍵（upsertDailyReport・画面の直し）。GAS と同じく行ごとに一意の値にする。
+    # 並びの番号（position）は人・日ごとに 1 から振り直すので、使うと戻した後に別の日の行を上書きしてしまう。
     d = ymd(item.report_date)
-    return [str(item.id), staff_id, d, "today" if item.section == "today" else "yesterday", item.position, d, d,
+    return [str(item.id), staff_id, d, "today" if item.section == "today" else "yesterday", str(item.id), d, d,
             item.kouban or "", "", item.detail, duration_text(item), "true" if item.continued else "false", "",
             iso_jst(item.created_at) or "", iso_jst(item.updated_at) or "", iso_jst(item.submitted_at) or ""]
 
