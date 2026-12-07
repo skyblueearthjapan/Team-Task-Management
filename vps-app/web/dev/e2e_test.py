@@ -260,6 +260,7 @@ def run_full(page: Page, label: str):
     def submit_fail():
         dev("/dev/set?submit=failed")
         page.click("#addPrev")
+        page.fill("#ed-koban", "LW25041")
         page.select_option("#ed-gyomu", "6450")
         page.fill("#ed-detail", "追加分の作業")
         page.click("#saveEdit")
@@ -283,6 +284,7 @@ def run_full(page: Page, label: str):
 
     def locked_423():
         page.click("#addPrev")
+        page.fill("#ed-koban", "LW25041")
         page.select_option("#ed-gyomu", "6450")
         page.fill("#ed-detail", "鍵の確かめ")
         page.click("#saveEdit")
@@ -356,6 +358,12 @@ def run_full(page: Page, label: str):
         page.click("#actMail")
         expect(page.locator(".sheet .kv")).to_contain_text("たまった分を処理します", timeout=8000)
         page.click("#mailGo")
+        # 同じ日に送信済のメールがあるので、もう一度送るか確かめる（やめる → もう一度 → 送る）
+        expect(page.locator(".dialog")).to_contain_text("2 通届きます")
+        page.click("#cfNo")
+        expect(page.locator(".dialog")).to_have_count(0)
+        page.click("#mailGo")
+        page.click("#cfYes")
         expect(page.locator(".queue li").first).to_contain_text("起動待ち")
         page.click("#sheetClose")
         page.evaluate("dispatchEvent(new CustomEvent('tt-host', {detail: {type: 'outlook-status', ok: true, email: 'imaizumi@example.co.jp'}}))")

@@ -208,7 +208,7 @@ def seed():
         pdy = days[0]
         if rr:
             todays = [("LW25041", "キャリパー部の強度計算（計算書の仕上げ）", 3, None), ("LW25038", "減速機ケース 設計変更図の出図準備", 4, "半日（午後）"), ("", "設計審査（DR）資料の準備", 1, "1時間")]
-            prevs = [("LW25041", "6423", 4, "キャリパー部の強度計算", 1), ("LW25038", "6430", 2.5, "減速機ケースの設計変更・図面修正", 0), ("", "6440", 0.5, "週次の設計打合せ", 0)]
+            prevs = [("LW25041", "6423", 4, "キャリパー部の強度計算", 1), ("LW25038", "6430", 2.5, "減速機ケースの設計変更・図面修正", 0), ("LW-2501", "6440", 0.5, "週次の設計打合せ", 0)]
         else:
             todays = [("", "発注点の見直し（電気部品）のまとめ", 4, "半日（午前）"), ("", "部品の入出庫処理", 2, "2時間"), ("LW25041", "ブレーキ部品の出庫", 1, "1時間")]
             prevs = [("", "", 3, "発注点の見直し（電気部品）", 1), ("LW25060", "", None, "試験台用 計測機器の貸出し手続き", 0), ("", "", 2, "部品の入出庫処理", 0)]
@@ -725,8 +725,8 @@ class Handler(BaseHTTPRequestHandler):
             old = next((j for j in DB["mail"] if j["id"] == m.group(1) and j["user"] == user), None)
             if not old:
                 return done(404, {"error": "not_found"})
-            if old["status"] != "failed":
-                return done(400, {"errors": [{"field": None, "message": "失敗したメールだけ再送できます。"}]})
+            if old["status"] in ("pending", "claimed"):
+                return done(409, {"error": "in_progress"})
             j = make_job(user, old["date"], old["mode"], old["to"])
             j["subject"], j["body"] = subject_for(user, old["date"]), build_body(user, old["date"])
             j["previousId"] = old["id"]
@@ -745,6 +745,8 @@ class Handler(BaseHTTPRequestHandler):
                     errs.append({"field": "rows", "message": "見つからない行があります。画面を読み直してください。"})
                 elif it["submittedAt"]:
                     errs.append({"field": "rows", "message": "すでに提出した行が入っています。"})
+                elif not normalize_koban(r.get("kouban")):
+                    errs.append({"field": "rows", "message": "工番が入っていません。作業日報アプリには工番が要ります。工番を入れてください。"})
                 elif not r.get("gyomuNo") or not r.get("hours"):
                     errs.append({"field": "rows", "message": "業務と時間はすべての行に必要です。"})
             if not rows:

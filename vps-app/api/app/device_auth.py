@@ -1,6 +1,7 @@
 """社員の認証（実装仕様 2-1・2-2）。
 
-- 登録コード: 英数 8 文字（大文字、0/O/1/I を除く）、7 日で失効、1 回だけ。DB にはコードの SHA-256 だけを置く。
+- 登録コード: 英数 8 文字（大文字、0/O/1/I を除く）、72 時間で失効（REGISTRATION_CODE_TTL_HOURS）、1 回だけ。
+  DB にはコードの SHA-256 だけを置く。使えなかった登録は audit_log に device_register_failed で残す。
 - deviceToken: 43 文字以上の乱数。DB には SHA-256 だけ。PC のアプリは Authorization: Bearer で送る。
 - ticket: /api/device/session が出す 1 回きり・60 秒の合い言葉。/auth/device?ticket= で画面のセッションに換える。
 - 画面のセッション: クッキー tt_session（HttpOnly・Secure・SameSite=Lax、30 日、最後の利用から 14 日で失効）。
@@ -25,7 +26,7 @@ from app.timeutil import now_utc
 
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # 0・O・1・I を除く
 CODE_LENGTH = 8
-CODE_TTL = timedelta(days=7)
+CODE_TTL = timedelta(hours=72)  # 既定。管理画面は REGISTRATION_CODE_TTL_HOURS（既定 72）を使う
 TICKET_TTL = timedelta(seconds=60)
 SESSION_COOKIE = "tt_session"
 SESSION_MAX_AGE = timedelta(days=30)
@@ -52,7 +53,7 @@ def normalize_code(code: str) -> str:
     return "".join((code or "").split()).upper().replace("-", "")
 
 
-def new_registration_code(db: Session, user: User, created_by: str) -> str:
+def new_registration_code(db: Session, user: User, created_by: str, ttl: timedelta = CODE_TTL) -> str:
     """登録コードを発行する（その場で 1 回だけ見せる）。同じ社員の使っていないコードは無効にする。commit しない。"""
     now = now_utc()
     for row in db.scalars(select(RegistrationCode).where(RegistrationCode.user_id == user.id,
@@ -62,7 +63,7 @@ def new_registration_code(db: Session, user: User, created_by: str) -> str:
         code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))
         if db.scalar(select(RegistrationCode.id).where(RegistrationCode.code_hash == sha256(code))) is None:
             break
-    db.add(RegistrationCode(user_id=user.id, code_hash=sha256(code), expires_at=now + CODE_TTL,
+    db.add(RegistrationCode(user_id=user.id, code_hash=sha256(code), expires_at=now + ttl,
                             created_by=created_by, created_at=now))
     db.flush()
     return code

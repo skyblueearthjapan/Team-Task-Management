@@ -56,8 +56,17 @@ def _text(value: Any, limit: int = 200) -> str:
 
 
 @router.post("/api/device/register")
-def register(body: dict = Body(...), db: Session = Depends(get_db)) -> Response:
-    user = device_auth.consume_registration_code(db, str(body.get("code") or ""))
+def register(request: Request, body: dict = Body(...), db: Session = Depends(get_db)) -> Response:
+    try:
+        user = device_auth.consume_registration_code(db, str(body.get("code") or ""))
+    except ApiError:
+        # 使えなかった登録（違う・期限切れ・使用済み）を残す。コードそのものは残さない。
+        db.rollback()
+        ip = request.headers.get("x-real-ip") or (request.client.host if request.client else "")
+        db.add(AuditLog(at=now_utc(), actor=f"ip:{_text(ip, 64)}", action="device_register_failed",
+                        target=_text(body.get("machineName")), detail={"appVersion": _text(body.get("appVersion"), 40)}))
+        db.commit()
+        raise
     accounts = _emails(body.get("outlookAccounts"))
     has_account = bool(user.email) and user.email.lower() in accounts
     token = device_auth.new_device_token()
@@ -172,7 +181,16 @@ def job_result(job_id: str, body: dict = Body(...), ctx: DeviceContext = Depends
     ok = mail_jobs.apply_result(db, job, ctx.device, status, _text(body.get("error"), 2000) or None,
                                 _text(body.get("clientMailId"), 200) or None)
     if not ok:
+        if job.claimed_device_id != ctx.device.id:
+            code = "other_device"
+        elif job.status in ("pending", "claimed"):
+            code = "not_claimed"
+        elif job.status == "uncertain" and job.processed_at is None:
+            code = "lease_expired"  # 管理者が決める前でも、届いた status が受けられないもの
+        else:
+            code = "already_finished"
+        current = job.status
         db.rollback()
-        raise ApiError(409, {"error": "conflict", "status": job.status})
+        raise ApiError(409, {"error": "conflict", "code": code, "status": current})
     db.commit()
     return JSONResponse({"ok": True, "status": job.status})

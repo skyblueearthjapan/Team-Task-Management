@@ -114,7 +114,8 @@
       setServer(false);
       throw new ApiError(0, null, true);
     }).then(function (r) {
-      setServer(r.status < 500 || r.status === 503 || r.status === 423);
+      /* つながらないと見るのは、サーバーの JSON の答えが無い 5xx だけ（AI の 502・503 や回数制限の 429 は、つながっている） */
+      setServer(r.status < 500 || r.status === 503 || !!(r.data && typeof r.data.error === 'string'));
       if (r.status === 401) { showGate(); throw new ApiError(401, r.data); }
       /* CSRF が古いとき（403）は /api/me で取り直して 1 回だけやり直す */
       if (r.status === 403 && method !== 'GET' && !opt.retried && r.data && /csrf/i.test(String(r.data.error || ''))) {
@@ -134,10 +135,14 @@
     var d = err.data || {};
     if (d.errors && d.errors.length) return d.errors.map(function (x) { return x.message; }).filter(Boolean).join('\n');
     var code = String(d.error || '');
+    if (code === 'in_progress') return 'このメールはまだ処理中です。終わってから再送してください。';
+    if (code === 'idempotency_key_reused') return '同じ操作の印がほかの操作に使われていました。画面を読み直して、もう一度お試しください。';
     if (err.status === 409 || code === 'conflict') return 'ほかの画面で先に直されていました。最新の内容を読み直しました。';
     if (err.status === 423 || code === 'submitted') return '提出済みの行なので直せません。';
     if (code === 'ai_disabled') return 'AI 補助は今は使えません（サーバーで止めています）。';
-    if (err.status === 429) return 'AI 補助の回数の上限に達しました。1 分ほど待ってから、もう一度お試しください。';
+    if (code === 'daily_limit') return '今日の AI 補助の回数の上限に達しました。明日また使えます。';
+    if (code === 'rate_limited') return 'AI 補助の回数の上限に達しました。1 分ほど待ってから、もう一度お試しください。';
+    if (err.status === 429) return '操作が続いたため、少し止めています。少し待ってから、もう一度お試しください。';
     if (err.status === 403) return code === 'report_not_required' ? 'この方は日報の提出がありません。' : 'この操作はできません。画面を読み直してください。';
     if (err.status === 404) return '見つかりませんでした。ほかで削除された可能性があります。';
     if (d.message) return String(d.message);
@@ -759,7 +764,8 @@
     return '';
   }
 
-  /* 日報の提出 */
+  /* 日報の提出: 作業日報アプリは工番・業務・時間のどれも要る */
+  function rowMissing(r) { return !r.kouban || !r.gyomuNo || !hasHours(r.hours); }
   function sheetSubmit() {
     var sh = S.sheet; var pdy = prevDate();
     var rows = (S.day.prev || []).filter(function (r) { return !r.submittedAt; });
@@ -792,11 +798,11 @@
     }
     var narrow = isNarrow();
     var total = sumHours(rows);
-    var missing = rows.filter(function (r) { return !r.gyomuNo || !hasHours(r.hours); });
+    var missing = rows.filter(rowMissing);
     var tr = rows.map(function (r) {
-      var miss = !r.gyomuNo || !hasHours(r.hours);
+      var miss = rowMissing(r);
       return '<tr' + (miss ? ' class="is-missing"' : '') + '>' + (narrow ? '' : '<td>' + md(pdy) + '</td>') +
-        '<td>' + (!r.kouban ? '一般' : '<code>' + esc(r.kouban) + '</code>') + '</td>' +
+        '<td>' + (!r.kouban ? '<b style="color:var(--ng)">未入力</b>' : '<code>' + esc(r.kouban) + '</code>') + '</td>' +
         '<td>' + (r.gyomuNo ? esc(gyomuText(r)) : '<b style="color:var(--ng)">未選択</b>') + '</td><td class="num">' + (hasHours(r.hours) ? fmtH(r.hours) : '<b style="color:var(--ng)">—</b>') + '</td><td><span class="note">' + esc(r.detail) + '</span></td></tr>';
     }).join('');
     var body = '<table class="tbl"><colgroup>' + (narrow ? '' : '<col style="width:44px">') + '<col style="width:72px"><col style="width:' + (narrow ? 96 : 128) + 'px"><col style="width:40px"><col></colgroup>' +
@@ -804,7 +810,7 @@
       '<tfoot><tr><td colspan="' + (narrow ? 2 : 3) + '">合計（' + rows.length + ' 行）</td><td class="num" style="color:' + (total < 8 ? 'var(--warn)' : 'var(--ink)') + '">' + fmtH(total) + '</td><td></td></tr></tfoot></table>';
     if (subm && subm.status === 'failed') body += '<div class="notice is-ng">' + I.warn + '<p>前回の提出は作業日報アプリに届きませんでした。もう一度提出してください。</p></div>';
     if (total < 8) body += '<div class="notice is-warn">' + I.warn + '<p>合計が 8 時間に足りません（あと ' + fmtH(8 - total) + ' 時間）。このまま提出もできます。</p></div>';
-    if (missing.length) body += '<div class="notice is-ng" role="alert">' + I.warn + '<p>業務か時間が入っていない行が ' + missing.length + ' 行あります。直してから提出してください。</p></div>';
+    if (missing.length) body += '<div class="notice is-ng" role="alert">' + I.warn + '<p>工番・業務・時間のどれかが入っていない行が ' + missing.length + ' 行あります。作業日報アプリには工番も要ります。直してから提出してください。</p></div>';
     var foot = '<button class="btn btn-ghost" data-act="close-sheet">取り消し</button>' +
       (missing.length ? '<button class="btn btn-primary" data-act="fix-missing" data-id="' + esc(missing[0].id) + '" id="fixMissing">行を直す</button>'
         : '<button class="btn btn-primary" data-act="do-submit" id="submitGo">' + I.send + '提出する</button>');
@@ -1077,8 +1083,17 @@
       sh.loading = false; sh.error = errText(err, '本文を作れませんでした。'); render();
     });
   }
-  function mailGo() {
+  /* 同じ日にすでに送った・送る途中のメールがあるのに「すぐ送る」を頼むときは、先に確かめる（二重に届かないように） */
+  function mailGo(confirmed) {
     var sh = S.sheet; if (!sh || sh.type !== 'mail' || sh.busy || !sh.to.length) return;
+    if (S.mailMode === 'send' && confirmed !== true) {
+      var dupe = (S.day.mail || []).filter(function (m) { return m.status === 'pending' || m.status === 'claimed' || m.status === 'sent'; })[0];
+      if (dupe) {
+        askConfirm('もう一度送りますか', mdw(todayDate()) + ' のメールは「' + (MAIL_LABEL[dupe.status] || dupe.status) + '」です。もう一度頼むと、同じ報告が 2 通届きます。',
+          'もう一度送る', function () { mailGo(true); });
+        return;
+      }
+    }
     sh.busy = true; sh.sendErr = ''; render();
     api('POST', '/api/mail', { date: todayDate(), mode: S.mailMode, to: sh.to.slice() }, { idem: sh.idem }).then(function (r) {
       sh.busy = false; sh.idem = uuid();
@@ -1232,7 +1247,13 @@
       case 'copy-to-today': copyItem(id, 'today'); break;
       case 'open-submit': openSubmit(); break;
       case 'do-submit': doSubmit(); break;
-      case 'fix-missing': S.sheet = null; openEdit('prev', id); if (S.edit && reportRequired()) { S.focus = '#ed-gyomu'; render(); } break;
+      case 'fix-missing':
+        S.sheet = null; openEdit('prev', id);
+        if (S.edit && reportRequired()) {
+          var fx = findItem(id);
+          S.focus = fx && !fx.kouban ? '#ed-koban' : fx && !fx.gyomuNo ? '#ed-gyomu' : '#ed-hours'; render();
+        }
+        break;
       case 'open-mail': openMail(); break;
       case 'mail-reload': if (S.sheet) loadPreview(S.sheet); render(); break;
       case 'rm-rcpt': if (S.sheet) { S.sheet.to = S.sheet.to.filter(function (x) { return x !== v; }); S.focus = '#rcptAdd'; render(); } break;

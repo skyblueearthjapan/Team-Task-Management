@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import unicodedata
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
@@ -31,7 +32,6 @@ router = APIRouter()
 
 APP_VERSION = "1.0.0"
 DETAIL_MAX = 500
-REMARK_MAX = 500
 HISTORY_MAX = 60
 GENERAL_WORK = "（一般作業）"
 
@@ -320,9 +320,15 @@ def copy_item(item_id: str, body: dict = Body(...), ctx: WebContext = Depends(re
     if dup is not None:
         return JSONResponse({"duplicate": True}, status_code=200)
     now = now_utc()
+    hours, label = src.hours, None
+    if to == "today":
+        # 本日の作業は 0.5〜12 時間（画面と同じ）。時間の無い行（移行の古い行など）は 1 時間にする。
+        hours = min(max(hours, Decimal("0.5")), Decimal("12")) if hours is not None and hours > 0 else Decimal("1")
+        if src.section == "today" and rules.HOURS_LABELS.get(src.hours_label or "") == hours:
+            label = src.hours_label
     item = WorkItem(user_id=user.id, report_date=report_date, section=to,
                     position=_next_position(db, user, report_date, to), kouban=src.kouban, customer=src.customer,
-                    product=src.product, detail=src.detail, hours=src.hours, hours_label=src.hours_label,
+                    product=src.product, detail=src.detail, hours=hours, hours_label=label,
                     continued=True if to == "prev" else False, gyomu_no=src.gyomu_no, row_version=1,
                     created_at=now, updated_at=now)
     db.add(item)
@@ -345,8 +351,8 @@ def ai_parse(body: dict = Body(...), ctx: WebContext = Depends(require_web), db:
         result = ai_service.parse(db, ctx.user, text, section, today_jst(), settings)
     except ai_service.AiDisabled:
         raise ApiError(503, {"error": "ai_disabled"}) from None
-    except ai_service.AiRateLimited:
-        raise ApiError(429, {"error": "rate_limited"}) from None
+    except ai_service.AiRateLimited as exc:
+        raise ApiError(429, {"error": "daily_limit" if str(exc) == "day" else "rate_limited"}) from None
     except ai_service.AiFailed:
         raise ApiError(502, {"error": "ai_failed"}) from None
     return JSONResponse(result)
@@ -368,7 +374,7 @@ def mail_preview(date: str | None = None, ctx: WebContext = Depends(require_web)
 
 @router.post("/api/mail")
 def create_mail(request: Request, body: dict = Body(...), ctx: WebContext = Depends(require_web),
-                db: Session = Depends(get_db)) -> Response:
+                db: Session = Depends(get_db), settings: Settings = Depends(get_settings)) -> Response:
     key = idempotency.require_key(request)
     user = ctx.user
 
@@ -393,7 +399,8 @@ def create_mail(request: Request, body: dict = Body(...), ctx: WebContext = Depe
                 raise _errors(("to", f"宛先「{addr}」は選べません。"))
             if allowed[a] not in to:
                 to.append(allowed[a])
-        job = mail_jobs.create_job(db, user, d, mode, to, key)
+        # production 以外は下書きだけ・件名に【ステージング】（本物の宛先へ送らない）
+        job = mail_jobs.create_job(db, user, d, mode, to, key, settings=settings)
         return 201, mail_json(job)
 
     return idempotency.run(db, user.id, key, "POST /api/mail", work)
@@ -401,7 +408,7 @@ def create_mail(request: Request, body: dict = Body(...), ctx: WebContext = Depe
 
 @router.post("/api/mail/{job_id}/retry")
 def retry_mail(job_id: str, request: Request, ctx: WebContext = Depends(require_web),
-               db: Session = Depends(get_db)) -> Response:
+               db: Session = Depends(get_db), settings: Settings = Depends(get_settings)) -> Response:
     key = idempotency.require_key(request)
     user = ctx.user
 
@@ -415,8 +422,11 @@ def retry_mail(job_id: str, request: Request, ctx: WebContext = Depends(require_
             raise ApiError(404, {"error": "not_found"})
         if old.status in ("pending", "claimed"):
             raise ApiError(409, {"error": "in_progress"})
-        job = mail_jobs.create_job(db, user, old.report_date, old.mode, list(old.to_addresses or []), key,
-                                   previous_id=old.id)
+        to = mail_jobs.still_allowed(db, user, list(old.to_addresses or []))
+        if not to:
+            raise _errors(("to", "前の宛先に、今選べる人がいません。メールの画面で宛先を選んで頼み直してください。"))
+        job = mail_jobs.create_job(db, user, old.report_date, old.mode, to, key, previous_id=old.id,
+                                   settings=settings)
         return 201, mail_json(job)
 
     return idempotency.run(db, user.id, key, "POST /api/mail/retry", work)
@@ -447,13 +457,29 @@ def submit_report(request: Request, body: dict = Body(...), ctx: WebContext = De
         errs: list[dict] = []
         items: list[WorkItem] = []
         entries: list[dict] = []
+        # 行に FOR UPDATE をかけて読む。同じ行の提出が 2 本同時に来ても、後の方は先の方の commit を待ってから
+        # 「送っている途中（423）」を見る（SQLite では何もしない）。
+        wanted: list[uuid.UUID | None] = []
+        for r in rows:
+            try:
+                wanted.append(uuid.UUID(str((r if isinstance(r, dict) else {}).get("itemId") or "")))
+            except ValueError:
+                wanted.append(None)
+        found = {i.id: i for i in db.scalars(
+            select(WorkItem).where(WorkItem.id.in_([w for w in wanted if w]), WorkItem.user_id == user.id,
+                                   WorkItem.deleted_at.is_(None))
+            .order_by(WorkItem.id).with_for_update().execution_options(populate_existing=True))}
+        seen: set[uuid.UUID] = set()
         for idx, r in enumerate(rows):
             r = r if isinstance(r, dict) else {}
-            try:
-                item = _own_item(db, user, str(r.get("itemId") or ""))
-            except ApiError:
+            item = found.get(wanted[idx]) if wanted[idx] else None
+            if item is None:
                 errs.append({"field": f"rows[{idx}].itemId", "message": "行が見つかりません。"})
                 continue
+            if item.id in seen:
+                errs.append({"field": f"rows[{idx}].itemId", "message": "同じ行が 2 回入っています。"})
+                continue
+            seen.add(item.id)
             if item.section != "prev" or item.report_date != d:
                 errs.append({"field": f"rows[{idx}].itemId", "message": "この日の前日の報告の行ではありません。"})
                 continue
@@ -464,13 +490,14 @@ def submit_report(request: Request, body: dict = Body(...), ctx: WebContext = De
             hours, _label, e3 = _hours(r.get("hours") if "hours" in r else item.hours, None)
             for f, m in e + e2 + e3:
                 errs.append({"field": f"rows[{idx}].{f}", "message": m})
+            if not code and not e:
+                errs.append({"field": f"rows[{idx}].kouban",
+                             "message": "工番が入っていません。作業日報アプリには工番が要ります。工番を入れてください。"})
             if not gyomu_no:
                 errs.append({"field": f"rows[{idx}].gyomuNo", "message": "業務を選んでください。"})
             if hours is None:
                 errs.append({"field": f"rows[{idx}].hours", "message": "時間を入れてください。"})
-            remark = str(r.get("remark") or "").strip()
-            if len(remark) > REMARK_MAX:
-                errs.append({"field": f"rows[{idx}].remark", "message": f"備考は {REMARK_MAX} 文字までです。"})
+            remark = normalize_remark(r.get("remark"))
             if errs:
                 continue
             items.append(item)
@@ -495,8 +522,10 @@ def submit_report(request: Request, body: dict = Body(...), ctx: WebContext = De
                      "entries": entries},
             "itemIds": [str(i.id) for i in items],
         }
+        # その場で 1 回送る間は、worker の再試行に拾わせない（commit の後、送り終わる前に worker が送らないように）
         sub = DailySubmission(id=sub_id, user_id=user.id, work_date=d, external_ref=external_ref,
-                              idempotency_key=key, status="pending", payload=payload, attempts=0, created_at=now)
+                              idempotency_key=key, status="pending", payload=payload, attempts=0, created_at=now,
+                              next_attempt_at=now + nippo.SYNC_HOLD)
         db.add(sub)
         db.flush()
         for item in items:
@@ -507,6 +536,16 @@ def submit_report(request: Request, body: dict = Body(...), ctx: WebContext = De
         return 200, _submit_answer(sub)
 
     return idempotency.run(db, user.id, key, "POST /api/report/submit", work)
+
+
+def normalize_remark(value: Any) -> str:
+    """受け口は備考の改行・制御文字を拒み、1000 字までにする。改行と制御文字（タブ以外）は空白にし、長さを切る。"""
+    out = []
+    for ch in str(value or ""):
+        if ch in "\r\n  " or (ch != "\t" and unicodedata.category(ch) == "Cc"):
+            ch = " "
+        out.append(ch)
+    return "".join(out).strip()[:nippo.REMARK_MAX]
 
 
 def _submit_answer(sub: DailySubmission) -> dict:

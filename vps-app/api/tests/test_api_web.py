@@ -232,6 +232,24 @@ def test_copy(web, owner):
     assert c.post(f"/api/items/{item['id']}/copy", json={"to": "x"}).status_code == 400
 
 
+def test_copy_prev_to_today_keeps_hours_valid(web, owner):
+    c, _, _ = web(owner)
+    empty = add(c, section="prev", hoursLabel=None, hours=None, detail="時間なし").json()
+    long = add(c, section="prev", hoursLabel=None, hours=15, detail="長い作業").json()
+    half = add(c, section="prev", hoursLabel=None, hours=4, detail="半日").json()
+    got = {}
+    for src in (empty, long, half):
+        res = c.post(f"/api/items/{src['id']}/copy", json={"to": "today"})
+        assert res.status_code == 201
+        got[src["detail"]] = res.json()
+    assert got["時間なし"]["hours"] == 1 and got["長い作業"]["hours"] == 12 and got["半日"]["hours"] == 4
+    assert all(g["hoursLabel"] is None and g["section"] == "today" for g in got.values())
+    # 本日 → 本日の札はそのまま（本日の行どうし）
+    today = add(c, detail="札あり").json()
+    back = c.post(f"/api/items/{today['id']}/copy", json={"to": "prev"}).json()
+    assert back["hoursLabel"] is None
+
+
 # ===== メール =====
 
 
@@ -284,6 +302,38 @@ def test_mail_retry_rebuilds_body(web, owner, others, db):
     assert res.status_code == 201
     new = res.json()
     assert new["previousId"] == job["id"] and "後から足した作業" in new["body"] and new["to"] == job["to"]
+
+
+def test_mail_staging_forces_draft_and_marks_subject(web, owner, others, db, settings_holder):
+    from conftest import make_settings
+
+    c, _, _ = web(owner)
+    job = c.post("/api/mail", json={"date": "2026-12-07", "mode": "send", "to": ["sato@lineworks.co.jp"]},
+                 headers=idem()).json()
+    assert job["mode"] == "draft" and job["subject"] == "【ステージング】【技術部】今泉 業務報告 2026/12/07"
+    settings_holder["s"] = make_settings(app_env="production", staging_spreadsheet_id="")
+    prod_job = c.post("/api/mail", json={"date": "2026-12-07", "mode": "send", "to": ["sato@lineworks.co.jp"]},
+                      headers=idem()).json()
+    assert prod_job["mode"] == "send" and prod_job["subject"] == "【技術部】今泉 業務報告 2026/12/07"
+
+
+def test_mail_retry_uses_current_recipients(web, owner, others, db):
+    c, _, _ = web(owner)
+    job = c.post("/api/mail", json={"date": "2026-12-07", "mode": "draft",
+                                    "to": ["sato@lineworks.co.jp", "tamura@lineworks.co.jp"]}, headers=idem()).json()
+    row = db.get(MailJob, uuid.UUID(job["id"]))
+    row.status = "failed"
+    sato = others[0]
+    sato.is_recipient = False
+    db.commit()
+    res = c.post(f"/api/mail/{job['id']}/retry", headers=idem())
+    assert res.status_code == 201 and res.json()["to"] == ["tamura@lineworks.co.jp"]
+    new = db.get(MailJob, uuid.UUID(res.json()["id"]))
+    new.status = "failed"
+    others[1].active = False
+    db.commit()
+    res = c.post(f"/api/mail/{new.id}/retry", headers=idem())
+    assert res.status_code == 400 and res.json()["errors"][0]["field"] == "to"
 
 
 # ===== 日報の提出 =====

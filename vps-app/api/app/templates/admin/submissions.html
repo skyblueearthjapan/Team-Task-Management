@@ -15,7 +15,7 @@
       <td>{{ s.attempts }}</td>
       <td>{{ s.next_attempt_at|jst }}</td>
       <td class="muted">{{ s.last_error or "" }}</td>
-      <td><form class="inline" method="post" action="/admin/submissions/{{ s.id }}/retry"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sub">再送</button></form></td>
+      <td>{% if s.status == 'failed' and (s.response or {}).get('status') == 400 %}<span class="muted">社員が直して出し直します</span>{% else %}<form class="inline" method="post" action="/admin/submissions/{{ s.id }}/retry"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="sub">再送</button></form>{% endif %}</td>
     </tr>
     {% else %}
     <tr><td colspan="8" class="muted">ありません。</td></tr>

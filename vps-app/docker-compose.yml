@@ -27,6 +27,8 @@ x-api-env: &api-env
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   AI_MODEL: ${AI_MODEL:-claude-haiku-5-5}
   AI_RATE_PER_MIN: ${AI_RATE_PER_MIN:-5}
+  AI_DAILY_CAP: ${AI_DAILY_CAP:-100}
+  REGISTRATION_CODE_TTL_HOURS: ${REGISTRATION_CODE_TTL_HOURS:-72}
   ADMIN_NOTIFY_TO: ${ADMIN_NOTIFY_TO:-}
   DESKTOP_LATEST_VERSION: ${DESKTOP_LATEST_VERSION:-}
   DESKTOP_UPDATE_URL: ${DESKTOP_UPDATE_URL:-}
@@ -74,6 +76,9 @@ services:
     networks: [teamtask-net]
 
   worker:
+    # api と同じイメージ。どちらにも build を書き、`docker compose up -d --build` で両方が新しい版になるようにする。
+    build:
+      context: ./api
     image: teamtask-app:${APP_IMAGE_TAG:-latest}
     container_name: teamtask-worker
     restart: unless-stopped

@@ -62,6 +62,10 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     ai_model: str = "claude-haiku-5-5"
     ai_rate_per_min: int = Field(default=5, ge=1, le=100)
+    ai_daily_cap: int = Field(default=100, ge=1, le=10000)  # 1 人 1 日（JST）の上限
+
+    # PC のアプリの登録コードの有効時間
+    registration_code_ttl_hours: int = Field(default=72, ge=1, le=24 * 7)
 
     # 管理者への知らせ（9 章 device_watch）
     admin_notify_to: str = ""
