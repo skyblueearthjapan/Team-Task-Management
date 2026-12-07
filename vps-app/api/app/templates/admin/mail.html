@@ -1,0 +1,29 @@
+{% extends "admin/base.html" %}
+{% block title %}メール{% endblock %}
+{% block body %}
+<section>
+  <h1>メール（送信待ち・預かり中・失敗・確認待ち）</h1>
+  <p class="muted">確認待ち（uncertain）は、PC のアプリから結果が届かなかった「すぐ送る」です。本人の Outlook の送信済みを確かめてから決めてください。</p>
+  <table>
+    <tr><th>依頼</th><th>社員</th><th>日付</th><th>形</th><th>状態</th><th>宛先</th><th>誤り</th><th></th></tr>
+    {% for j in jobs %}
+    {% set u = users.get(j.user_id) %}
+    <tr>
+      <td>{{ j.created_at|jst }}</td>
+      <td>{{ u.name if u else "?" }}</td>
+      <td>{{ j.report_date }}</td>
+      <td>{{ "下書き" if j.mode == "draft" else "すぐ送る" }}</td>
+      <td><span class="badge {% if j.status in ('failed',) %}ng{% elif j.status == 'uncertain' %}warn{% endif %}">{{ j.status }}</span></td>
+      <td class="muted">{{ (j.to_addresses or [])|length }} 人</td>
+      <td class="muted">{{ j.error or "" }}</td>
+      <td>{% if j.status == "uncertain" %}
+        <form class="inline" method="post" action="/admin/mail/{{ j.id }}/resolve"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="outcome" value="sent"><button class="sub">送れていた</button></form>
+        <form class="inline" method="post" action="/admin/mail/{{ j.id }}/resolve"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="outcome" value="resend"><button class="ng">送れていない（もう一度）</button></form>
+      {% endif %}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="8" class="muted">ありません。</td></tr>
+    {% endfor %}
+  </table>
+</section>
+{% endblock %}

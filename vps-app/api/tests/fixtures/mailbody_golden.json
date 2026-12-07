@@ -1,0 +1,133 @@
+[
+  {
+    "name": "full",
+    "py": {
+      "staffName": "今泉",
+      "todayDate": "2026-12-07",
+      "prevDate": "2026-12-04",
+      "todayItems": [
+        {
+          "detail": "承認図作成",
+          "hours": "2",
+          "hoursLabel": "2時間",
+          "kouban": "LW26041",
+          "customer": "A社",
+          "product": "搬送装置"
+        },
+        {
+          "detail": "  社内打ち合わせ ",
+          "hours": "4",
+          "hoursLabel": "半日（午前）",
+          "kouban": "",
+          "customer": "",
+          "product": ""
+        },
+        {
+          "detail": "資料整理",
+          "hours": null,
+          "hoursLabel": null,
+          "kouban": "",
+          "customer": "",
+          "product": ""
+        },
+        {
+          "detail": "   ",
+          "hours": "1",
+          "hoursLabel": "1時間",
+          "kouban": "X",
+          "customer": "",
+          "product": ""
+        },
+        {
+          "detail": "設計検討",
+          "hours": "1.5",
+          "hoursLabel": null,
+          "kouban": "LW26050",
+          "customer": "B社",
+          "product": ""
+        }
+      ],
+      "prevItems": [
+        {
+          "detail": "バラシ図作成",
+          "hours": "3",
+          "kouban": "LW26041",
+          "customer": "A社",
+          "product": "搬送装置",
+          "continued": true
+        },
+        {
+          "detail": "出図準備",
+          "hours": "0.5",
+          "kouban": "",
+          "customer": "",
+          "product": "",
+          "continued": false
+        },
+        {
+          "detail": "現場対応",
+          "hours": null,
+          "kouban": "SE-26",
+          "customer": "",
+          "product": "",
+          "continued": false
+        },
+        {
+          "detail": "第三者チェック",
+          "hours": "8.0",
+          "kouban": "",
+          "customer": "",
+          "product": "",
+          "continued": true
+        }
+      ],
+      "signatureName": "今泉 太郎",
+      "signatureEmail": "imaizumi@lineworks.co.jp"
+    },
+    "expected": "田村社長\n関係各位\n\nお疲れ様です。今泉 です。\n本日の業務をご報告いたします。\n\n▼ 12/7 (月) の作業内容　―――――――――――――――――――――――――\n1. LW26041 A社 搬送装置\n   承認図作成（予定工数: 2時間）\n\n2. 社内打ち合わせ（予定工数: 半日（午前））\n\n3. 資料整理\n\n4. LW26050 B社\n   設計検討（予定工数: 1.5時間）\n\n▼ 12/4 (金) の作業報告　―――――――――――――――――――――――――\n1. LW26041 A社 搬送装置\n   バラシ図作成(3時間) 継続中\n\n2. 出図準備(0.5時間) 完了\n\n3. SE-26\n   現場対応 完了\n\n4. 第三者チェック(8時間) 継続中\n\n\n以上、よろしくお願いいたします。\n\n-----------------------------------------------------------\n               株式会社ラインワークス\n　　　　　　　　　今泉 太郎\n　　　　Mail:imaizumi@lineworks.co.jp\n-----------------------------------------------------------"
+  },
+  {
+    "name": "empty",
+    "py": {
+      "staffName": "佐藤",
+      "todayDate": "2026-05-11",
+      "prevDate": "2026-05-09",
+      "todayItems": [],
+      "prevItems": [],
+      "signatureName": "佐藤",
+      "signatureEmail": "sato@lineworks.co.jp"
+    },
+    "expected": "田村社長\n関係各位\n\nお疲れ様です。佐藤 です。\n本日の業務をご報告いたします。\n\n▼ 5/11 (月) の作業内容　―――――――――――――――――――――――――\n（なし）\n\n▼ 5/9 (土) の作業報告　―――――――――――――――――――――――――\n（なし）\n\n以上、よろしくお願いいたします。\n\n-----------------------------------------------------------\n               株式会社ラインワークス\n　　　　　　　　　佐藤\n　　　　Mail:sato@lineworks.co.jp\n-----------------------------------------------------------"
+  },
+  {
+    "name": "today_only_with_halfday_pm",
+    "py": {
+      "staffName": "鈴木",
+      "todayDate": "2026-04-30",
+      "prevDate": "2026-04-28",
+      "todayItems": [
+        {
+          "detail": "購入部品手配",
+          "hours": "4",
+          "hoursLabel": "半日（午後）",
+          "kouban": "LW25999",
+          "customer": "",
+          "product": "治具"
+        }
+      ],
+      "prevItems": [
+        {
+          "detail": "",
+          "hours": "2",
+          "kouban": "LW1",
+          "customer": "",
+          "product": "",
+          "continued": true
+        }
+      ],
+      "signatureName": "鈴木 一郎",
+      "signatureEmail": "suzuki@lineworks.co.jp"
+    },
+    "expected": "田村社長\n関係各位\n\nお疲れ様です。鈴木 です。\n本日の業務をご報告いたします。\n\n▼ 4/30 (木) の作業内容　―――――――――――――――――――――――――\n1. LW25999 治具\n   購入部品手配（予定工数: 半日（午後））\n\n▼ 4/28 (火) の作業報告　―――――――――――――――――――――――――\n（なし）\n\n以上、よろしくお願いいたします。\n\n-----------------------------------------------------------\n               株式会社ラインワークス\n　　　　　　　　　鈴木 一郎\n　　　　Mail:suzuki@lineworks.co.jp\n-----------------------------------------------------------"
+  }
+]
