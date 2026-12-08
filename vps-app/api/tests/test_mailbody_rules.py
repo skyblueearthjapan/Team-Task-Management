@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -33,7 +34,22 @@ def test_body_matches_gas_char_for_char(case):
         today_date=date.fromisoformat(py["todayDate"]),
         prev_date=date.fromisoformat(py["prevDate"]),
     )
-    assert body == case["expected"]
+    assert body == with_blank_after_headings(case["expected"])
+
+
+def with_blank_after_headings(gas_body: str) -> str:
+    """GAS との違い（2026-12-08 オーナーの指摘で直した）: 「▼ …」の見出しの後に空の行を 1 行入れる。
+
+    受け取る Outlook が長い見出しの行と次の「1. 工番…」の行を「余分な改行」と見てつないで表示していたため。
+    同じ日のオーナー決定で、前日の報告の行の後ろの「完了」「継続中」も書かない。
+    """
+    out = []
+    for line in gas_body.split("\n"):
+        line = re.sub(r" (完了|継続中)$", "", line)
+        out.append(line)
+        if line.startswith("▼ "):
+            out.append("")
+    return "\n".join(out)
 
 
 def test_golden_has_the_two_differences():

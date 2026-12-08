@@ -262,7 +262,7 @@ def test_mail_preview_and_create(web, owner, others, db):
     assert pv["from"] == {"email": "imaizumi@lineworks.co.jp"}
     assert [t["email"] for t in pv["to"]] == ["sato@lineworks.co.jp", "tamura@lineworks.co.jp"]
     assert "▼ 12/7 (月) の作業内容" in pv["body"] and "▼ 12/5 (土) の作業報告" in pv["body"]
-    assert "   承認図作成（予定工数: 2時間）" in pv["body"] and "   バラシ図作成(3時間) 継続中" in pv["body"]
+    assert "   承認図作成（予定工数: 2時間）" in pv["body"] and "   バラシ図作成(3時間)\n" in pv["body"] and "継続中" not in pv["body"]
     assert "　　　　　　　　　今泉 太郎" in pv["body"]
 
     h = idem()

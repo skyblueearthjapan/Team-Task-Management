@@ -521,7 +521,8 @@ def run_mail_only(page: Page, label: str):
     def mail():
         page.click("#actMail")
         expect(page.locator(".mail-pre")).to_contain_text("森下", timeout=8000)
-        expect(page.locator(".mail-pre")).to_contain_text("在庫表の更新 継続中")  # 時間が空なら (N時間) を書かない
+        expect(page.locator(".mail-pre")).to_contain_text("在庫表の更新")  # 時間が空なら (N時間) を書かない
+        expect(page.locator(".mail-pre")).not_to_contain_text("継続中")  # 完了・継続中も書かない
         page.click("#mailGo")
         expect(page.locator(".queue li").first).to_contain_text("下書き作成済", timeout=20000)
         page.keyboard.press("Escape")

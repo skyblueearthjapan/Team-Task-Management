@@ -101,6 +101,8 @@ def build_mail_body(
 
     today_label = ("▼ " + format_ja_date_label(today_date) + " の作業内容") if today_date else "▼ 本日の作業内容"
     lines.append(today_label + SECTION_DASH)
+    # 受け取る Outlook が「余分な改行」と見て見出しと 1 行目をつながないよう、空の行を挟む（2026-12-08）
+    lines.append("")
     valid_today = [i for i in today_items if i.detail and js_trim(i.detail) != ""]
     if valid_today:
         for idx, item in enumerate(valid_today):
@@ -119,16 +121,18 @@ def build_mail_body(
 
     prev_label = ("▼ " + format_ja_date_label(prev_date) + " の作業報告") if prev_date else "▼ 前日までの作業報告"
     lines.append(prev_label + SECTION_DASH)
+    # 受け取る Outlook が「余分な改行」と見て見出しと 1 行目をつながないよう、空の行を挟む（2026-12-08）
+    lines.append("")
     valid_prev = [i for i in prev_items if i.detail and js_trim(i.detail) != ""]
     if valid_prev:
         for idx, item in enumerate(valid_prev):
-            status = "継続中" if item.continued else "完了"
             koban_parts = [p for p in (item.kouban, item.customer, item.product) if p]
             if koban_parts:
                 lines.append(f"{idx + 1}. " + " ".join(koban_parts))
             detail = js_trim(item.detail)
             prefix = "   " if koban_parts else f"{idx + 1}. "
-            lines.append(prefix + detail + format_prev_hours_label(item.hours) + " " + status)
+            # 「完了」「継続中」はメールに書かない（2026-12-08 オーナー決定）。継続・完了の印は画面と日報にだけ残す
+            lines.append(prefix + detail + format_prev_hours_label(item.hours))
             lines.append("")
     else:
         lines.append("（なし）")

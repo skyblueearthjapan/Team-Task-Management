@@ -326,7 +326,7 @@ def build_body(user, date):
     u = USERS[user]
     lines = ["田村社長", "関係各位", "", f"お疲れ様です。{u['name']} です。", "本日の業務をご報告いたします。", ""]
     dash = "　" + "―" * 27
-    lines.append(f"▼ {mdw(date)} の作業内容{dash}")
+    lines += [f"▼ {mdw(date)} の作業内容{dash}", ""]
     t = [i for i in items_of(user, date, "today") if i["detail"].strip()]
     if t:
         for n, it in enumerate(t, start=1):
@@ -340,7 +340,7 @@ def build_body(user, date):
     else:
         lines += ["（なし）", ""]
     pdy = prev_work(date)
-    lines.append(f"▼ {mdw(pdy)} の作業報告{dash}")
+    lines += [f"▼ {mdw(pdy)} の作業報告{dash}", ""]
     p = [i for i in items_of(user, pdy, "prev") if i["detail"].strip()]
     if p:
         for n, it in enumerate(p, start=1):
@@ -348,7 +348,7 @@ def build_body(user, date):
             if it["kouban"]:
                 lines.append(f"{n}. " + " ".join([it["kouban"]] + ([k["customer"], k["product"]] if k else [])))
             h = f"({fmt_hours(it['hours'])}時間)" if it["hours"] else ""
-            lines.append(("   " if it["kouban"] else f"{n}. ") + it["detail"].strip() + h + " " + ("継続中" if it["continued"] else "完了"))
+            lines.append(("   " if it["kouban"] else f"{n}. ") + it["detail"].strip() + h)
             lines.append("")
     else:
         lines.append("（なし）")
