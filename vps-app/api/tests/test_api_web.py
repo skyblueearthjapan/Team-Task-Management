@@ -450,3 +450,34 @@ def test_previous_days_today_rows_become_prev_report_once(web, owner, db):
     assert c.delete(f"/api/items/{rid}?rowVersion=1").status_code == 204
     assert c.get("/api/day").json()["prev"] == []                          # 消したら戻らない
     assert c.get("/api/day?date=2026-12-08").json()["prev"] == []          # 今日でない日は写さない
+
+
+def test_submit_today_rows_then_carry_keeps_them_submitted(web, owner, db, monkeypatch):
+    # 2026-12-10 オーナー決定（案 A）: 当日の分を帰る前に出せる。翌日に前日の報告へ写った行は提出済みのまま（二重に送らない）
+    c, _, _ = web(owner)
+    item = add(c, gyomuNo="6423").json()
+    body = {"date": "2026-12-07", "section": "today",
+            "rows": [{"itemId": item["id"], "kouban": "LW26041", "gyomuNo": "6423", "hours": 1, "remark": ""}]}
+    # 前日の報告として出すと断る（欄が違う）
+    assert c.post("/api/report/submit", json={**body, "section": "prev"}, headers=idem()).status_code == 400
+    # 今日でない日の当日の分は断る
+    assert c.post("/api/report/submit", json={**body, "date": "2026-12-05"}, headers=idem()).status_code == 400
+    assert c.post("/api/report/submit", json={**body, "section": "x"}, headers=idem()).status_code == 400
+    res = c.post("/api/report/submit", json=body, headers=idem())
+    assert res.status_code == 200 and res.json()["status"] == "sent", res.text
+    day = c.get("/api/day").json()
+    assert day["todaySubmission"]["status"] == "sent"
+    assert day["today"][0]["submittedAt"] is not None
+    assert c.patch(f"/api/items/{item['id']}", json={"detail": "x", "rowVersion": 2}).status_code == 423
+    assert c.post("/api/report/submit", json=body, headers=idem()).status_code == 423
+    # 次の稼働日に開く: 前日の報告に写り、提出済みで鍵がかかったまま
+    monkeypatch.setattr(api_web, "today_jst", lambda: date(2026, 12, 8))
+    day2 = c.get("/api/day?date=2026-12-08").json()
+    assert day2["prevDate"] == "2026-12-07"
+    assert len(day2["prev"]) == 1 and day2["prev"][0]["submittedAt"] is not None
+    assert day2["submission"]["status"] == "sent"
+    pid = day2["prev"][0]["id"]
+    assert c.patch(f"/api/items/{pid}", json={"hours": 3, "rowVersion": 1}).status_code == 423
+    assert c.delete(f"/api/items/{pid}?rowVersion=1").status_code == 423
+    again = {"date": "2026-12-07", "rows": [{"itemId": pid, "kouban": "LW26041", "gyomuNo": "6423", "hours": 1}]}
+    assert c.post("/api/report/submit", json=again, headers=idem()).status_code == 423

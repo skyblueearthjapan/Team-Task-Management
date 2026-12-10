@@ -405,3 +405,4 @@ button.st:hover { border-color: var(--line-2); }
   .menu { right: 6px; }
 }
 
+.act:disabled { opacity: .55; cursor: default; }

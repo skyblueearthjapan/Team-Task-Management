@@ -307,6 +307,7 @@ def day_out(user, date):
         "prev": [item_out(i) for i in prev],
         "prevHours": sum(float(i["hours"] or 0) for i in prev),
         "submission": submission_for(user, pdy) if USERS[user]["reportRequired"] else None,
+        "todaySubmission": submission_for(user, date) if USERS[user]["reportRequired"] else None,
         "mail": [job_out(j) for j in DB["mail"] if j["user"] == user and j["date"] == date],
     }
 
@@ -745,6 +746,8 @@ class Handler(BaseHTTPRequestHandler):
                     errs.append({"field": "rows", "message": "見つからない行があります。画面を読み直してください。"})
                 elif it["submittedAt"]:
                     errs.append({"field": "rows", "message": "すでに提出した行が入っています。"})
+                elif it["section"] != (body.get("section") or "prev") or it["date"] != body.get("date"):
+                    errs.append({"field": "rows", "message": "この日のこの欄の行ではありません。"})
                 elif not normalize_koban(r.get("kouban")):
                     errs.append({"field": "rows", "message": "工番が入っていません。作業日報アプリには工番が要ります。工番を入れてください。"})
                 elif not r.get("gyomuNo") or not r.get("hours"):

@@ -150,7 +150,7 @@ def test_device_watch_once_a_day_in_window(db):
 
     user = make_user(db)
     db.add(Device(user_id=user.id, token_hash="h", machine_name="PC-01", created_at=now_utc(),
-                  last_seen_at=now_utc() - timedelta(days=2)))
+                  last_seen_at=datetime(2026, 12, 5, 10, 0, tzinfo=JST)))  # 固定の日付（今の時刻だと日がたつと落ちる）
     db.commit()
     mailer = FakeMailer()
     device_watch.MAILER_FACTORY = lambda s, d: mailer

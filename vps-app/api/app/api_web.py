@@ -118,8 +118,20 @@ def carry_today_to_prev(db: Session, user: User, prev: date) -> int:
                         customer=it.customer, product=it.product, detail=it.detail, hours=it.hours,
                         hours_label=None, continued=True,
                         gyomu_no=it.gyomu_no if user.report_required else None,
+                        # 当日の分として提出済みの行は、写した先も提出済みにする（同じ日の分を二重に送らない）
+                        submitted_at=it.submitted_at, submission_id=it.submission_id,
                         row_version=1, created_at=now, updated_at=now))
     return len(src)
+
+
+def _last_submission(db: Session, user: User, work_date: date) -> DailySubmission | None:
+    return db.scalars(select(DailySubmission).where(DailySubmission.user_id == user.id,
+                                                    DailySubmission.work_date == work_date)
+                      .order_by(DailySubmission.created_at.desc()).limit(1)).first()
+
+
+def _submission_json(sub: DailySubmission | None) -> dict | None:
+    return {"status": sub.status, "submittedAt": iso_jst(sub.sent_at), "error": sub.last_error} if sub else None
 
 
 @router.get("/api/day")
@@ -132,9 +144,8 @@ def day(date: str | None = None, ctx: WebContext = Depends(require_web), db: Ses
         db.commit()
     today_items = _items(db, user, d, "today")
     prev_items = _items(db, user, prev, "prev")
-    sub = db.scalars(select(DailySubmission).where(DailySubmission.user_id == user.id,
-                                                   DailySubmission.work_date == prev)
-                     .order_by(DailySubmission.created_at.desc()).limit(1)).first()
+    sub = _last_submission(db, user, prev)
+    today_sub = _last_submission(db, user, d)
     mails = db.scalars(select(MailJob).where(MailJob.user_id == user.id, MailJob.report_date == d)
                        .order_by(MailJob.created_at.desc())).all()
     prev_hours = sum((i.hours or Decimal(0)) for i in prev_items)
@@ -146,8 +157,8 @@ def day(date: str | None = None, ctx: WebContext = Depends(require_web), db: Ses
         "today": [item_json(db, i, user.dept) for i in today_items],
         "prev": [item_json(db, i, user.dept) for i in prev_items],
         "prevHours": hours_value(Decimal(prev_hours)) or 0,
-        "submission": ({"status": sub.status, "submittedAt": iso_jst(sub.sent_at), "error": sub.last_error}
-                       if sub else None),
+        "submission": _submission_json(sub),
+        "todaySubmission": _submission_json(today_sub),
         "mail": [mail_json(m) for m in mails],
     }
 
@@ -219,7 +230,7 @@ def _locked(db: Session, item: WorkItem) -> bool:
     if item.submission_id is None:
         return False
     sub = db.get(DailySubmission, item.submission_id)
-    return sub is not None and sub.status == "pending"
+    return sub is not None and sub.status in ("pending", "sent")
 
 
 def _next_position(db: Session, user: User, report_date: date, section: str) -> int:
@@ -477,6 +488,12 @@ def submit_report(request: Request, body: dict = Body(...), ctx: WebContext = De
         if existing is not None:
             return 200, _submit_answer(existing)
         d = _date_param(body.get("date"))
+        # section: "prev"（前日の報告の行。今までどおり）か "today"（当日の分を帰る前に出す。2026-12-10 追加）
+        section = body.get("section") or "prev"
+        if section not in ("prev", "today"):
+            raise _errors(("section", "提出する分が正しくありません。"))
+        if section == "today" and d != today_jst():
+            raise _errors(("date", "当日の分は、その日のうちに提出してください。"))
         rows = body.get("rows")
         if not isinstance(rows, list) or not rows:
             raise _errors(("rows", "提出する行がありません。"))
@@ -508,8 +525,10 @@ def submit_report(request: Request, body: dict = Body(...), ctx: WebContext = De
                 errs.append({"field": f"rows[{idx}].itemId", "message": "同じ行が 2 回入っています。"})
                 continue
             seen.add(item.id)
-            if item.section != "prev" or item.report_date != d:
-                errs.append({"field": f"rows[{idx}].itemId", "message": "この日の前日の報告の行ではありません。"})
+            if item.section != section or item.report_date != d:
+                errs.append({"field": f"rows[{idx}].itemId",
+                             "message": "この日の本日の作業の行ではありません。" if section == "today"
+                             else "この日の前日の報告の行ではありません。"})
                 continue
             if _locked(db, item):
                 raise ApiError(423, {"error": "submitted"})

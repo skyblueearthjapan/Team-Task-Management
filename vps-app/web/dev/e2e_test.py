@@ -267,6 +267,8 @@ def run_full(page: Page, label: str):
     def submit_fix_and_send():
         page.click("#actSubmit")
         expect(page.locator(".sheet")).to_be_visible()
+        expect(page.locator("#submitPick-today")).to_be_visible()
+        page.click("#submitPick-prev")
         expect(page.locator(".tbl tbody tr.is-missing")).to_have_count(1)
         page.click("#fixMissing")
         expect(page.locator("#ed-gyomu")).to_be_focused()
@@ -274,6 +276,7 @@ def run_full(page: Page, label: str):
         page.press("#ed-gyomu", "Enter")
         toast_has(page, "保存しました")
         page.click("#actSubmit")
+        page.click("#submitPick-prev")
         expect(page.locator("#submitGo")).to_be_focused()
         page.click("#submitGo")
         expect(page.locator(".sheet .result h3")).to_have_text("提出しました", timeout=8000)
@@ -282,7 +285,8 @@ def run_full(page: Page, label: str):
         expect(page.locator("#actSubmit")).to_contain_text("日報は提出済")
         expect(prev_rows(page).locator('[role="button"]')).to_have_count(0)
         page.click("#actSubmit")
-        expect(page.locator(".sheet .notice.is-ok")).to_contain_text("提出済み")
+        expect(page.locator("#submitPick-prev")).to_be_disabled()
+        expect(page.locator("#submitPick-prev")).to_contain_text("提出済")
         page.keyboard.press("Escape")
         expect(page.locator(".sheet")).to_have_count(0)
     check("日報の提出（行を直す → 提出する → 鍵）", submit_fix_and_send)
@@ -297,6 +301,7 @@ def run_full(page: Page, label: str):
         toast_has(page, "保存しました")
         expect(page.locator("#actSubmit")).to_contain_text("追加分を提出")
         page.click("#actSubmit")
+        page.click("#submitPick-prev")
         page.click("#submitGo")
         expect(page.locator(".sheet .notice.is-ng")).to_contain_text("つながりませんでした", timeout=8000)
         dev("/dev/set?submit=error400")
@@ -311,6 +316,34 @@ def run_full(page: Page, label: str):
         expect(page.locator("#actSubmit")).to_contain_text("日報は提出済", timeout=5000)
         dev("/dev/set?submit=sent")
     check("提出の失敗・400 の理由・pending から届くまで", submit_fail)
+
+    def submit_today():
+        today_n = page.locator('section[aria-labelledby="h-today"] .item').count()
+        page.click("#actSubmit")
+        page.click("#submitPick-today")
+        expect(page.locator(".sheet-hd p")).to_contain_text("分を作業日報アプリへ送ります")
+        if page.locator("#fixMissing").count():
+            page.click("#fixMissing")
+            for _ in range(10):
+                if not page.locator("#ed-gyomu").input_value():
+                    page.select_option("#ed-gyomu", "6423")
+                if not page.locator("#ed-koban").input_value():
+                    page.fill("#ed-koban", "LW25041")
+                page.click("#saveEdit")
+                toast_has(page, "保存しました")
+                page.click("#actSubmit")
+                page.click("#submitPick-today")
+                if not page.locator("#fixMissing").count():
+                    break
+                page.click("#fixMissing")
+        page.click("#submitGo")
+        expect(page.locator(".sheet .result h3")).to_have_text("提出しました", timeout=8000)
+        page.click("#submitClose")
+        expect(page.locator('section[aria-labelledby="h-today"] .badge.is-ok')).to_have_count(today_n)
+        page.click("#actSubmit")
+        expect(page.locator("#submitPick-today")).to_be_disabled()
+        page.keyboard.press("Escape")
+    check("当日の分を提出（今日／前日を選ぶ → 本日の行に鍵）", submit_today)
 
     def locked_423():
         page.click("#addPrev")
@@ -590,6 +623,7 @@ def run_narrow(page: Page, label: str):
         frame.locator("#saveEdit").click()
         expect(frame.locator(".toast")).to_contain_text("保存しました")
         frame.locator("#actSubmit").click()
+        frame.locator("#submitPick-prev").click()
         expect(frame.locator(".tbl thead th")).to_have_count(4)
         no_hscroll(page, fr)
         frame.locator('.sheet [data-act="close-sheet"].btn').click()

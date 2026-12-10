@@ -483,7 +483,8 @@
       '<div class="item-main" role="button" tabindex="0" data-act="edit-today" data-id="' + esc(it.id) + '" aria-label="' + (i + 1) + ' 行目を直す">' + kobanLine(it) +
       '<p class="item-detail">' + esc(it.detail) + '</p>' +
       '<div class="item-meta"><span class="tag tag-hours">' + esc(durText(it)) + '</span>' +
-      (reportRequired() && gyomuText(it) ? '<span class="tag">' + esc(gyomuText(it)) + '</span>' : '') + '</div></div>' +
+      (reportRequired() && gyomuText(it) ? '<span class="tag">' + esc(gyomuText(it)) + '</span>' : '') +
+      (it.submittedAt ? '<span class="badge is-ok">' + I.lock + '提出済 <code>' + esc(hmOf(it.submittedAt)) + '</code></span>' : '') + '</div></div>' +
       '<div class="item-acts"><button class="icon-btn" data-act="copy-to-prev" data-id="' + esc(it.id) + '" aria-label="前日の報告へコピー" title="前日の報告へコピー">' + I.toPrev + '</button></div></li>';
   }
   function durField(d) {
@@ -787,13 +788,18 @@
       return '<nav class="actions is-two" aria-label="おもな操作">' + ai +
         '<button class="act is-primary" data-act="open-mail" id="actMail">' + I.mail + '<span class="act-txt">メール<span class="act-sub">' + esc(mailSub) + '</span></span></button></nav>';
     }
-    var unsub = (S.day.prev || []).filter(function (r) { return !r.submittedAt; });
+    var unsub = submitRows('prev');
+    var unsubToday = isTodayView() ? submitRows('today') : [];
     var sub = S.day.submission;
     var submitBtn;
-    if (sub && sub.status === 'pending') {
+    if (unsub.length === 0 && !sub && unsubToday.length > 0) {
+      // 前日の報告が無く、今日の行がある: 当日の分を出せる（押すと今日／前日を選ぶ）
+      submitBtn = '<button class="act is-primary" data-act="open-submit" id="actSubmit">' + I.send + '<span class="act-txt">日報を提出' +
+        '<span class="act-sub">' + esc(md(todayDate()) + ' 分・' + unsubToday.length + ' 行・' + fmtH(sumHours(unsubToday)) + '時間') + '</span></span></button>';
+    } else if (sub && sub.status === 'pending') {
       submitBtn = '<button class="act" data-act="open-submit" id="actSubmit">' + I.send + '<span class="act-txt">日報を送信中<span class="act-sub">作業日報アプリへ送っています</span></span></button>';
     } else if (sub && sub.status === 'sent' && unsub.length === 0) {
-      submitBtn = '<button class="act is-done" data-act="open-submit" id="actSubmit">' + I.check + '<span class="act-txt">日報は提出済<span class="act-sub">' + esc(hmOf(sub.submittedAt)) + ' に送りました</span></span></button>';
+      submitBtn = '<button class="act is-done" data-act="open-submit" id="actSubmit">' + I.check + '<span class="act-txt">日報は提出済<span class="act-sub">' + esc(hmOf(sub.submittedAt)) + ' に送りました' + (unsubToday.length ? '・今日の分も出せます' : '') + '</span></span></button>';
     } else {
       var label = sub && sub.status === 'sent' ? '追加分を提出' : '日報を提出';
       var subTxt = sub && sub.status === 'failed' ? '前回は送れませんでした' : md(prevDate()) + ' 分・' + unsub.length + ' 行・' + fmtH(sumHours(unsub)) + '時間';
@@ -844,12 +850,36 @@
 
   /* 日報の提出: 作業日報アプリは工番・業務・時間のどれも要る */
   function rowMissing(r) { return !r.kouban || !r.gyomuNo || !hasHours(r.hours); }
+  /* 提出する分: 'today'（当日の分を帰る前に出す）か 'prev'（前日の報告。今までどおり） */
+  function isTodayView() { return !!(S.day && S.me && S.day.date === S.me.today); }
+  function submitRows(which) {
+    return ((which === 'today' ? S.day.today : S.day.prev) || []).filter(function (r) { return !r.submittedAt; });
+  }
+  function submitDate(which) { return which === 'today' ? todayDate() : prevDate(); }
+  function submitState(which) { return which === 'today' ? S.day.todaySubmission : S.day.submission; }
+  function pickChoice(which, label) {
+    var rows = submitRows(which), st = submitState(which), dy = submitDate(which);
+    var note = rows.length ? rows.length + ' 行・' + fmtH(sumHours(rows)) + ' 時間'
+      : st && st.status === 'sent' ? '提出済（' + hmOf(st.submittedAt) + '）'
+      : st && st.status === 'pending' ? '送っています' : '行がありません';
+    return '<button class="act' + (rows.length ? ' is-primary' : '') + '" data-act="submit-pick" data-v="' + which + '" id="submitPick-' + which + '"' +
+      (rows.length ? '' : ' disabled') + ' style="width:100%;justify-content:flex-start">' + I.send +
+      '<span class="act-txt">' + esc(label + '（' + mdw(dy) + '）の分') + '<span class="act-sub">' + esc(note) + '</span></span></button>';
+  }
   function sheetSubmit() {
-    var sh = S.sheet; var pdy = prevDate();
-    var rows = (S.day.prev || []).filter(function (r) { return !r.submittedAt; });
+    var sh = S.sheet;
     var title = '日報を提出';
+    if (sh.phase === 'choose') {
+      return sheetFrame(title, 'どちらの日の分を作業日報アプリへ送りますか', '<div style="display:grid;gap:10px">' +
+        pickChoice('today', '今日') + pickChoice('prev', '前日') + '</div>' +
+        '<p class="f-hint" style="margin-top:10px">今日の分を出した行は、翌日「前日の報告」に写っても提出済みのままです（二重には送りません）。</p>',
+        '<button class="btn btn-ghost" data-act="close-sheet" id="submitClose">取り消し</button>');
+    }
+    var which = sh.which || 'prev';
+    var pdy = submitDate(which);
+    var rows = submitRows(which);
     var sub = mdw(pdy) + ' 分を作業日報アプリへ送ります';
-    var subm = S.day.submission;
+    var subm = submitState(which);
     if (sh.phase === 'sending') {
       return sheetFrame(title, sub, '<div class="result"><div class="spinner" aria-hidden="true"></div><h3>送っています…</h3><p>作業日報アプリに ' + rows.length + ' 行を登録しています。</p></div>', '');
     }
@@ -870,7 +900,7 @@
     if (!rows.length) {
       var msg = subm && subm.status === 'sent'
         ? mdw(pdy) + ' 分は ' + hmOf(subm.submittedAt) + ' に提出済みです。行を足すと、追加分だけを送れます。'
-        : mdw(pdy) + ' の報告の行がありません。「前日の報告」に行を足してから提出してください。';
+        : mdw(pdy) + ' の行がありません。' + (which === 'today' ? '「本日の作業内容」' : '「前日の報告」') + 'に行を足してから提出してください。';
       return sheetFrame(title, sub, '<div class="notice ' + (subm && subm.status === 'sent' ? 'is-ok' : 'is-warn') + '">' + (subm && subm.status === 'sent' ? I.check : I.warn) + '<p>' + esc(msg) + '</p></div>',
         '<button class="btn btn-primary" data-act="close-sheet" id="submitClose">閉じる</button>');
     }
@@ -1104,19 +1134,33 @@
   /* 日報の提出 */
   function openSubmit() {
     if (!reportRequired()) return;
-    S.edit = null; S.sheet = { type: 'submit', phase: 'confirm', idem: uuid() };
+    var choose = isTodayView();
+    S.edit = null; S.sheet = { type: 'submit', phase: choose ? 'choose' : 'confirm', which: choose ? null : 'prev', idem: uuid() };
+    if (choose) {
+      S.focus = submitRows('prev').length || !submitRows('today').length ? '#submitPick-prev' : '#submitPick-today';
+      if (!submitRows('prev').length && !submitRows('today').length) S.focus = '#submitClose';
+      render(); return;
+    }
     S.focus = '#submitGo'; render();
     if (!$('#submitGo', appEl)) { S.focus = '#fixMissing'; render(); }
     if (!$('#submitGo', appEl) && !$('#fixMissing', appEl)) { S.focus = '#submitClose'; render(); }
   }
+  function pickSubmit(which) {
+    var sh = S.sheet; if (!sh || sh.type !== 'submit' || sh.phase !== 'choose') return;
+    if (!submitRows(which).length) return;
+    sh.which = which; sh.phase = 'confirm';
+    S.focus = '#submitGo'; render();
+    if (!$('#submitGo', appEl)) { S.focus = '#fixMissing'; render(); }
+  }
   function doSubmit() {
-    var sh = S.sheet; if (!sh || sh.type !== 'submit' || sh.phase === 'sending') return;
-    var rows = (S.day.prev || []).filter(function (r) { return !r.submittedAt; });
+    var sh = S.sheet; if (!sh || sh.type !== 'submit' || sh.phase === 'sending' || sh.phase === 'choose') return;
+    var which = sh.which || 'prev';
+    var rows = submitRows(which);
     if (!rows.length) return;
     if (sh.phase === 'fail' && !sh.networkFail) sh.idem = uuid();   // 失敗と決まった後は新しい依頼として送る
     sh.phase = 'sending'; sh.count = rows.length; render();
     api('POST', '/api/report/submit', {
-      date: prevDate(),
+      date: submitDate(which), section: which,
       rows: rows.map(function (r) { return { itemId: r.id, kouban: r.kouban || null, gyomuNo: r.gyomuNo, hours: Number(r.hours), remark: r.detail }; })
     }, { idem: sh.idem }).then(function (r) {
       var res = r.data || {};
@@ -1124,7 +1168,7 @@
       if (res.status === 'sent') { sh.phase = 'done'; sh.at = res.submittedAt; saved(); }
       else if (res.status === 'pending') { sh.phase = 'pending'; }
       else { sh.phase = 'fail'; sh.networkFail = false; sh.error = res.error ? String(res.error) : '作業日報アプリが受け付けませんでした。'; }
-      if (S.edit && S.edit.list === 'prev') S.edit = null;
+      if (S.edit && S.edit.list === which) S.edit = null;
       render(); refreshDay();
       if (sh.phase === 'done') S.focus = '#submitClose';
     }, function (err) {
@@ -1326,8 +1370,9 @@
       case 'copy-to-today': copyItem(id, 'today'); break;
       case 'open-submit': openSubmit(); break;
       case 'do-submit': doSubmit(); break;
+      case 'submit-pick': pickSubmit(v); break;
       case 'fix-missing':
-        S.sheet = null; openEdit('prev', id);
+        S.sheet = null; openEdit((findItem(id) || {}).section === 'today' ? 'today' : 'prev', id);
         if (S.edit && reportRequired()) {
           var fx = findItem(id);
           S.focus = fx && !fx.kouban ? '#ed-koban' : fx && !fx.gyomuNo ? '#ed-gyomu' : '#ed-hours'; render();
