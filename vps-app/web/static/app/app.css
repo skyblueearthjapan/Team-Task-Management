@@ -406,3 +406,7 @@ button.st:hover { border-color: var(--line-2); }
 }
 
 .act:disabled { opacity: .55; cursor: default; }
+/* 日報の提出: 今日の分／前日の分を選ぶ */
+.pick-list { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+.pick-list .act { width: 100%; flex-direction: row; justify-content: flex-start; text-align: left; padding: 8px 14px; }
+.pick-list .f-hint { margin: 2px 0 0; }

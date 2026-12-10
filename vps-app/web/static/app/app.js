@@ -863,16 +863,16 @@
       : st && st.status === 'sent' ? '提出済（' + hmOf(st.submittedAt) + '）'
       : st && st.status === 'pending' ? '送っています' : '行がありません';
     return '<button class="act' + (rows.length ? ' is-primary' : '') + '" data-act="submit-pick" data-v="' + which + '" id="submitPick-' + which + '"' +
-      (rows.length ? '' : ' disabled') + ' style="width:100%;justify-content:flex-start">' + I.send +
+      (rows.length ? '' : ' disabled') + '>' + I.send +
       '<span class="act-txt">' + esc(label + ' ' + mdw(dy) + ' の分') + '<span class="act-sub">' + esc(note) + '</span></span></button>';
   }
   function sheetSubmit() {
     var sh = S.sheet;
     var title = '日報を提出';
     if (sh.phase === 'choose') {
-      return sheetFrame(title, 'どちらの日の分を作業日報アプリへ送りますか', '<div style="flex:1;min-width:0;display:grid;gap:10px">' +
+      return sheetFrame(title, 'どちらの日の分を作業日報アプリへ送りますか', '<div class="pick-list">' +
         pickChoice('today', '今日') + pickChoice('prev', '前日') +
-        '<p class="f-hint" style="margin:2px 0 0">今日の分を出した行は、翌日「前日の報告」に写っても提出済みのままです（二重には送りません）。</p></div>',
+        '<p class="f-hint">今日の分を出した行は、翌日「前日の報告」に写っても提出済みのままです（二重には送りません）。</p></div>',
         '<button class="btn btn-ghost" data-act="close-sheet" id="submitClose">取り消し</button>');
     }
     var which = sh.which || 'prev';
