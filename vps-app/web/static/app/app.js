@@ -82,7 +82,7 @@
     if (!q) return [];
     var a = [], b = [], c = [];
     S.masters.koban.forEach(function (k) {
-      if (!k._key) { k._key = kobanKey(k.code); k._text = kobanKey((k.customer || '') + (k.product || '')); }
+      if (!k._key) { k._key = kobanKey(k.code); k._text = kobanKey((k.customer || '') + '|' + (k.orderer || '') + '|' + (k.product || '')); }
       var i = k._key.indexOf(q);
       if (i === 0) a.push(k);
       else if (i > 0) b.push(k);

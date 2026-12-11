@@ -242,6 +242,11 @@ class MKoban(Base):
     product: Mapped[str] = mapped_column(Text, nullable=False, default="")
     synced_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
+    @property
+    def client(self) -> str:
+        """画面・メールに出す客先名。2026-12-11 オーナー決定で納入先（空なら受注先）。"""
+        return self.delivery or self.customer
+
 
 class MGyomu(Base):
     __tablename__ = "m_gyomu"

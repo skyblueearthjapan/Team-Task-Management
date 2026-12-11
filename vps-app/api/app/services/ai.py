@@ -140,7 +140,7 @@ def parse(db: Session, user: User, text: str, section: str | None, today: date, 
 
     masters = _master(db)
     by_code = {m.code: m for m in db.scalars(select(MKoban))}
-    master_text = "\n".join(f"{m.code}\t{m.customer}\t{m.product}" for m in masters)
+    master_text = "\n".join(f"{m.code}\t{m.client}\t{m.product}" for m in masters)
     kind = {"today": "本日の作業内容（これからする予定）", "prev": "前日の作業報告（済んだ作業）"}.get(
         section or "", "本日の予定か前日の報告か決まっていない（どちらにも使えるように読む）")
     user_text = (
@@ -185,7 +185,7 @@ def parse(db: Session, user: User, text: str, section: str | None, today: date, 
             hours = int(hours)
         entries.append({
             "kouban": code,
-            "customer": master.customer if master else "",
+            "customer": master.client if master else "",
             "product": master.product if master else "",
             "detail": detail,
             "hours": hours,

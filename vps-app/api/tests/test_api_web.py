@@ -481,3 +481,18 @@ def test_submit_today_rows_then_carry_keeps_them_submitted(web, owner, db, monke
     assert c.delete(f"/api/items/{pid}?rowVersion=1").status_code == 423
     again = {"date": "2026-12-07", "rows": [{"itemId": pid, "kouban": "LW26041", "gyomuNo": "6423", "hours": 1}]}
     assert c.post("/api/report/submit", json=again, headers=idem()).status_code == 423
+
+
+def test_client_name_is_delivery_destination(web, owner, db):
+    # 2026-12-11 オーナー決定: 画面・メールの客先名は納入先（空なら受注先）
+    from app.models import MKoban
+    db.add(MKoban(code="TS26179", customer="受注の会社", delivery="納入の会社", product="装置"))
+    db.commit()
+    c, _, _ = web(owner)
+    item = add(c, kouban="TS26179").json()
+    assert item["customer"] == "納入の会社"
+    k = next(m for m in c.get("/api/masters").json()["koban"] if m["code"] == "TS26179")
+    assert k["customer"] == "納入の会社" and k["orderer"] == "受注の会社"
+    lw = next(m for m in c.get("/api/masters").json()["koban"] if m["code"] == "LW26041")
+    assert lw["customer"] == "A社"  # 納入先が空なら受注先
+    assert "TS26179 納入の会社 装置" in c.get("/api/mail/preview").json()["body"]

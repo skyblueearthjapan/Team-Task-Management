@@ -80,7 +80,7 @@ def me(ctx: WebContext = Depends(require_web), db: Session = Depends(get_db)) ->
 @router.get("/api/masters")
 def masters(ctx: WebContext = Depends(require_web), db: Session = Depends(get_db)) -> dict:
     user = ctx.user
-    koban = [{"code": m.code, "customer": m.customer, "product": m.product}
+    koban = [{"code": m.code, "customer": m.client, "orderer": m.customer, "product": m.product}
              for m in db.scalars(select(MKoban).order_by(MKoban.code))]
     gyomu: list[dict] = []
     if user.report_required:
@@ -273,7 +273,7 @@ def create_item(request: Request, body: dict = Body(...), ctx: WebContext = Depe
         now = now_utc()
         item = WorkItem(user_id=user.id, report_date=report_date, section=section,
                         position=_next_position(db, user, report_date, section), kouban=code,
-                        customer=master.customer if master else "", product=master.product if master else "",
+                        customer=master.client if master else "", product=master.product if master else "",
                         detail=detail, hours=hours, hours_label=label, continued=bool(body.get("continued")),
                         gyomu_no=gyomu_no, row_version=1, created_at=now, updated_at=now)
         db.add(item)
@@ -300,7 +300,7 @@ def update_item(item_id: str, body: dict = Body(...), ctx: WebContext = Depends(
         code, master, e = _kouban(db, body.get("kouban"))
         errs += e
         item.kouban = code
-        item.customer = master.customer if master else ""
+        item.customer = master.client if master else ""
         item.product = master.product if master else ""
     if "hours" in body or "hoursLabel" in body:
         hours, label, e = _hours(body.get("hours"), body.get("hoursLabel"))
